@@ -318,6 +318,29 @@ copy rules (formulas written out, no personal names).
 node --test
 ```
 
+## Development preview
+
+Larger work is tried on a branch and published to a second repo,
+[`fredmayor88/acr-car-lab-preview`](https://github.com/fredmayor88/acr-car-lab-preview), served
+by its own GitHub Pages at <https://fredmayor88.github.io/acr-car-lab-preview/>. Its `main`
+holds whatever branch was pushed last; it is unstable and temporary. Every link in the site is
+relative, so the same files work there unchanged.
+
+```bash
+git remote add preview https://github.com/fredmayor88/acr-car-lab-preview.git   # once
+git push -f preview <branch>:main
+```
+
+Pages redeploys within a minute or two. The live site changes only when the branch is merged here.
+
+The preview must not count visits into the live site's GoatCounter, nor be indexed as a copy of
+the live site. So no page has a static GoatCounter tag: each counted page has one inline script
+in its head that checks the path. Under `/acr-car-lab-preview/` it adds a robots `noindex` meta
+and loads nothing; anywhere else it loads GoatCounter. It names the preview rather than the live
+site, so a move to a domain of its own can never stop the counting. The exporter writes it
+(`tools/gearing-charts/site_head.py` in acr-setup-engineer); `changelog/index.html` carries it by
+hand. `test/preview.test.js` runs it for both paths.
+
 ## Layout
 
 | Path | What it is |
