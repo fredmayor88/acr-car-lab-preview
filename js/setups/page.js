@@ -466,9 +466,10 @@ function showHelp(on) {
   help.hidden = !on;
   $('#helpbtn').setAttribute('aria-expanded', String(on));
   help.replaceChildren(
-    h('p', {}, 'Grab a dot over a wheel, or anywhere on the dashed centre line, and drag: down presses, up lifts. Let go and the car settles on this setup\'s springs, bump stops, dampers and anti-roll bars.'),
-    h('p', {}, 'Wheels welded: the tyres squash but never leave the ground. Untick it to lift the car clear and drop it.'),
-    h('p', {}, 'Suspension: how far each corner has moved from where it rests. Spring holds: the force through spring and bump stops. Tyre: its load, and how much it is squashed flat.'));
+    h('p', {}, 'Grab a dot over a wheel, or anywhere on the dashed centre line, and drag to move the suspension.'),
+    h('p', {}, 'Anti-roll bars: the force each bar puts on its wheels when the left and right sides travel differently. '
+      + 'It pushes up the side that is more compressed and pulls down the other side by the same amount. '
+      + '0 kN when both sides move together.'));
 }
 
 function toggleHelp() {
