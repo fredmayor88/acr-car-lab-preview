@@ -437,9 +437,11 @@ function simFrame(ts) {
     const M = S.measures[w], ax = S.axles[w];
     const states = {}, heights = {}, angles = {};
     for (const c of snap.filter(x => x.w === w)) {
-      const st = SIM.corners[w][c.side].solve(c.travel, SIM.corners[w].rod);
+      const st = SIM.corners[w][c.side].solve(M.m.travel + c.fromRest, SIM.corners[w].rod);
       states[c.side] = st;
-      heights[c.side] = M.loadedRadius + c.wheel - c.travel; // body frame: wheel centre less travel
+      // body over the ground at the wheel: the exact static height (as in the table), moved by
+      // what the simulation did since its own rest (its 1 mm tables rest a fraction away from it)
+      heights[c.side] = M.loadedRadius - M.m.travel + c.wheelFromRest - c.fromRest;
       angles[c.side] = {
         toeOut: -deg(st.toeIn - ax.design.toeIn),
         camber: (S.current.values[`Wheels.${cap(w)}.Camber`] ?? 0) + deg(st.camber - ax.design.camber),

@@ -187,7 +187,9 @@ export class BodySim {
   atRest() {
     const s = this.s;
     return !this.push && Math.abs(s.vy) < 2e-4 && Math.abs(s.vp) < 2e-4 && Math.abs(s.vr) < 2e-4
-      && this.corners.every(c => Math.abs(c.v) < 2e-4);
+      // still is not enough: a car held still and let go is still, but not where it rests
+      && this.corners.every(c => Math.abs(c.v) < 2e-4
+        && Math.abs(this.travel(c) - c.rest) < 5e-5 && Math.abs(c.u - c.restU) < 5e-5);
   }
 
   /**
@@ -197,7 +199,7 @@ export class BodySim {
   snapshot() {
     const F = this.forces();
     return this.corners.map((c, i) => ({ w: c.w, side: c.side, travel: this.travel(c),
-      fromRest: this.travel(c) - c.rest, force: F[i], wheel: c.u,
+      fromRest: this.travel(c) - c.rest, force: F[i], wheel: c.u, wheelFromRest: c.u - c.restU,
       tyre: this.tyreForce(c), squash: Math.max(0, c.squash0 - c.u),
       airborne: !this.welded && c.u >= c.squash0 }));
   }
