@@ -72,6 +72,15 @@ export class AxleSim {
     this.staticTravel = staticTravel;
   }
 
+  /** What the rubber stops carry at travel t, at the wheel (N, both positive): { bump, droop }. */
+  stopForces(t) {
+    const a = this.axle;
+    return {
+      bump: this.len.up ? this.stopUp(a.stops.up.length0 - a.stops.up.gap - this.len.up(t)) * this.mr.up(t) : 0,
+      droop: this.len.down ? this.stopDown(this.len.down(t) - (a.stops.down.length0 + a.stops.down.gap)) * this.mr.down(t) : 0,
+    };
+  }
+
   /** Force at the wheel pushing the body up (N), at travel t (bump +) moving at speed v (bump +). */
   force(t, v, dampers = true) {
     const a = this.axle;
@@ -202,6 +211,7 @@ export class BodySim {
     const F = this.forces();
     return this.corners.map((c, i) => ({ w: c.w, side: c.side, travel: this.travel(c),
       fromRest: this.travel(c) - c.rest, force: F[i], wheel: c.u, wheelFromRest: c.u - c.restU,
+      stops: c.ax.stopForces(this.travel(c)),
       tyre: this.tyreForce(c), squash: Math.max(0, c.squash0 - c.u),
       airborne: !this.welded && c.u >= c.squash0 }));
   }

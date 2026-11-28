@@ -552,3 +552,7 @@ body.scrubbing,body.scrubbing *{cursor:ew-resize !important;user-select:none}
   border-radius:2px;background:var(--line)}
 .vresize:hover::after,body.vresizing .vresize::after{background:var(--accent-edge)}
 body.vresizing,body.vresizing *{cursor:ns-resize !important;user-select:none}
+
+/* the readout's stops column: a stop carrying load stands out */
+.simtable td.onstop{color:var(--warn-text);font-weight:600}
+.simtable td.dim{color:var(--muted-text)}

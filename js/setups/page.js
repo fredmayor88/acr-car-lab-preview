@@ -485,22 +485,27 @@ function renderReadout(snap, arb) {
     snap = [];
     for (const w of ['front', 'rear']) for (const side of [1, -1]) {
       const M = S.measures[w], load = S.axles[w].load;
-      snap.push({ w, side, fromRest: 0, force: load, tyre: load + (S.axles[w].hub.Mass || 0) * 9.81, squash: M.squash });
+      snap.push({ w, side, fromRest: 0, force: load, tyre: load + (S.axles[w].hub.Mass || 0) * 9.81, squash: M.squash,
+        // at the wheel, as the simulation reports them: the rubber's force × its motion ratio
+        stops: { bump: M.m.bump?.compression > 0 ? M.m.bump.share * load : 0, droop: M.m.droop?.compression > 0 ? M.m.droop.share * load : 0 } });
     }
     arb = { front: 0, rear: 0 };
   }
+  const kn = f => `${(Math.abs(f) / 1000).toFixed(2)} kN`;
   const row = c => {
     const d = c.fromRest * 1000;
     // +x is the car's left (z forward, y up, seen through this projection): side +1 is the left
     const name = `${c.w === 'front' ? 'Front' : 'Rear'} ${c.side > 0 ? 'left' : 'right'}`;
     const travel = Math.abs(d) < 0.5 ? 'at rest' : `${Math.abs(d).toFixed(0)} mm ${d > 0 ? 'compressed' : 'extended'}`;
+    // what the rubber stops carry (under 5 N: not touching, as far as anyone can tell)
+    const stop = c.stops?.bump > 5 ? `bump ${kn(c.stops.bump)}` : c.stops?.droop > 5 ? `droop ${kn(c.stops.droop)}` : '';
     return h('tr', {}, h('th', {}, name), h('td', {}, travel), h('td', {}, `${(c.force / 1000).toFixed(2)} kN`),
-      h('td', {}, c.airborne ? h('span', { class: 'air' }, 'in the air') : `${(c.tyre / 1000).toFixed(2)} kN, ${(c.squash * 1000).toFixed(1)} mm`));
+      h('td', {}, c.airborne ? h('span', { class: 'air' }, 'in the air') : `${(c.tyre / 1000).toFixed(2)} kN, ${(c.squash * 1000).toFixed(1)} mm`),
+      h('td', { class: stop ? 'onstop' : 'dim' }, stop || '—'));
   };
   const order = [['front', 1], ['front', -1], ['rear', 1], ['rear', -1]]; // left before right
-  const kn = f => `${(Math.abs(f) / 1000).toFixed(2)} kN`;
   box.replaceChildren(h('table', { class: 'simtable' },
-    h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Suspension'), h('th', {}, 'Spring holds'), h('th', {}, 'Tyre: load, squash'))),
+    h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Suspension'), h('th', {}, 'Spring holds'), h('th', {}, 'Tyre: load, squash'), h('th', {}, 'Stops'))),
     h('tbody', {}, ...order.map(([w, side]) => row(snap.find(c => c.w === w && c.side === side))))),
   h('p', { class: 'arbline' }, `Anti-roll bars: front ${kn(arb.front)}, rear ${kn(arb.rear)}`));
 }
