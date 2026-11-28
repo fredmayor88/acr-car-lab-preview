@@ -34,12 +34,12 @@ Getting at the files. Chrome refuses the File System Access API (the folder pick
 Files and AppData, so:
 
 - **Game files:** an ordinary file picker. The player selects `pakchunk1-Windows.utoc` and
-  `pakchunk1-Windows.ucas` in `...\Assetto Corsa Rallycr\Content\Paks`, once; the decoded car is
+  `pakchunk1-Windows.ucas` in `...\Assetto Corsa Rally\acr\Content\Paks`, once; the decoded car is
   kept in the browser (IndexedDB) until the site moves to another game version. Any browser.
 - **Save file:** an ordinary file picker for `CarSetupsDataSaveSlot.sav`; saving downloads. Any
   browser.
 - **Folder link (optional, Chrome and Edge):** a directory junction to SaveGames
-  (`mklink /J "%USERPROFILE%\ACR-SaveGames" "%LOCALAPPDATA%cr\Saved\SaveGames"`), picked with the
+  (`mklink /J "%USERPROFILE%\ACR-SaveGames" "%LOCALAPPDATA%\acr\Saved\SaveGames"`), picked with the
   folder picker, may be allowed where SaveGames itself is not. Then saving writes in place.
 
 How the numbers are made:
