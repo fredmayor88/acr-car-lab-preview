@@ -61,6 +61,9 @@ const SAVES_PATH = '%LOCALAPPDATA%\\acr\\Saved\\SaveGames';
 const CACHE = `car:${slug}:v4`;
 
 async function boot() {
+  // the page keeps the edited field in place itself (anchored); the browser's own scroll
+  // anchoring would compensate a second time
+  document.documentElement.style.overflowAnchor = 'none';
   const [data, schemas] = await Promise.all([
     fetch(new URL(`setups-data/${slug}.json`, SITE)).then(r => r.json()),
     fetch(new URL('js/game/schemas.json', SITE)).then(r => r.json()),
@@ -340,7 +343,20 @@ function pick(src) {
 function setValue(id, v) {
   S.current.values = settle(S.data.params, { ...S.current.values, [id]: v });
   S.saved = '';
-  renderAll();
+  anchored(id, renderAll);
+}
+
+/**
+ * Run `fn` (which re-renders) and keep the field `id` where it was on screen. The measurements
+ * above the editor change height as values change (a warning line, a row, a wrapped cell); left
+ * alone, the field being edited would jump with them.
+ */
+function anchored(id, fn) {
+  const top = () => document.getElementById(`in-${id}`)?.getBoundingClientRect().top;
+  const before = top();
+  fn();
+  const after = top();
+  if (before !== undefined && after !== undefined && Math.abs(after - before) > 0.5) window.scrollBy(0, after - before);
 }
 
 // ------------------------------------------------------------------ press and lift
@@ -788,7 +804,7 @@ function scrubbable(p, input, bar) {
     const moved = drag.moving;
     drag = null;
     document.body.classList.remove('scrubbing');
-    if (moved) { delete S.errors[p.id]; delete S.notes[p.id]; renderAll(); }
+    if (moved) { delete S.errors[p.id]; delete S.notes[p.id]; anchored(p.id, renderAll); }
   };
   input.addEventListener('pointerdown', e => start(e, 'number'));
   // a click (not a drag) selects the number, so typing replaces it
@@ -816,7 +832,7 @@ function setLive(p, v) {
   row.querySelector('.rangepos').style.left = f;
   row.classList.toggle('changed', v !== S.current.base[p.id]);
   if (liveFrame) return;
-  liveFrame = requestAnimationFrame(() => {
+  liveFrame = requestAnimationFrame(() => anchored(p.id, () => {
     liveFrame = 0;
     compute();
     renderMeasures();
@@ -824,7 +840,7 @@ function setLive(p, v) {
     if (!SIM.on) renderReadout();
     const hint = row.querySelector('.phint');
     if (hint) hint.textContent = hintFor(p);
-  });
+  }));
 }
 
 function renderEditor() {
