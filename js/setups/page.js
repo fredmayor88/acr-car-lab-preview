@@ -55,7 +55,8 @@ const signed = (x, d = 0) => {
 
 const PAKS_PATH = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Assetto Corsa Rally\\acr\\Content\\Paks';
 const SAVES_PATH = '%LOCALAPPDATA%\\acr\\Saved\\SaveGames';
-const CACHE = `car:${slug}`;
+// bump the version whenever loadCar returns more: a cache from before lacks it
+const CACHE = `car:${slug}:v2`;
 
 async function boot() {
   const [data, schemas] = await Promise.all([
@@ -437,18 +438,47 @@ function measureRows() {
     if (Math.abs(t) < 0.005) return '0.00°';
     return `${Math.abs(t).toFixed(2)}° ${t > 0 ? 'out' : 'in'}`;
   };
-  return [
+  const kn = x => `${(x / 1000).toFixed(1)} kN/m`;
+  const touching = w => M[w].m.bump && M[w].m.bump.compression > 0;
+  const stopCell = w => {
+    const b = M[w].m.bump;
+    if (!b) return '—';
+    if (b.compression > 0) {
+      return h('span', { class: 'bad' }, `touching: carries ${Math.round(b.share * 100)}% of the weight`,
+        h('span', { class: 'dim' }, ` ${Math.round(b.force)} N, ${(b.compression * 1000).toFixed(1)} mm into the rubber`));
+    }
+    return h('span', {}, `${Math.round(b.freeAtWheel * 1000)} mm of wheel travel free`,
+      h('span', { class: 'dim' }, ` ${Math.round(b.free * 1000)} mm on the damper`));
+  };
+  const def = S.data.setups.find(x => x.surface === 'Tarmac');
+  const defNote = def ? `${def.name}: ring ${S.axles.front.ring0.toFixed(3)} / ${S.axles.rear.ring0.toFixed(3)} m, ` +
+    `spring ${S.axles.front.k0} / ${S.axles.rear.k0} N/m` : '';
+  const rows = [
     both('Ride height', w => mm(M[w].m.rideHeight), 'estimated'),
-    both('Change from the car\'s default', w => `${signed(M[w].m.rideChange * 1000)} mm`),
+    both('Change from the default setup', w => `${signed(M[w].m.rideChange * 1000)} mm`, defNote),
     h('tr', {}, h('th', {}, 'Rake', h('span', { class: 'mnote' }, 'rear minus front')), h('td', { colspan: 2 }, `${signed(rake * 1000)} mm`)),
-    both('Wheel rate', w => `${(M[w].m.wheelRate / 1000).toFixed(1)} kN/m`, 'spring × motion ratio²'),
+    both('Bump stop', stopCell, 'rubber on the damper, from the game files'),
+    both('Wheel rate', w => touching(w)
+      ? h('span', {}, `${kn(M[w].m.wheelRate)} with the bump stop`, h('span', { class: 'dim' }, ` spring alone ${kn(M[w].m.springRate)}`))
+      : kn(M[w].m.springRate), 'spring × motion ratio²'),
     both('Motion ratio', w => M[w].m.motionRatio.toFixed(2)),
-    both('Ride frequency', w => `${M[w].m.frequency.toFixed(2)} Hz`),
+    both('Ride frequency', w => {
+      const spring = Math.sqrt(M[w].m.springRate / S.axles[w].sprungMass) / (2 * Math.PI);
+      return touching(w) ? h('span', {}, `${M[w].m.frequency.toFixed(2)} Hz with the bump stop`, h('span', { class: 'dim' }, ` spring alone ${spring.toFixed(2)} Hz`))
+        : `${spring.toFixed(2)} Hz`;
+    }),
     both('Camber at ride height', w => `${M[w].m.camber.toFixed(2)}°`),
     both('Toe per wheel', toe, 'at ride height'),
     both('Tyre', w => h('span', {}, M[w].tyre.code, h('span', { class: 'dim' }, ` ${Math.round(M[w].tyre.width * 1000)} wide, ${Math.round(M[w].tyre.radius * 2000)} tall`))),
     both('Brake disc', w => M[w].disc ? `${Math.round(M[w].disc.diameter * 1000)} × ${Math.round(M[w].disc.thickness * 1000)} mm` : '—'),
   ];
+  for (const w of ['front', 'rear']) {
+    const d = M[w].m.droop;
+    if (d && d.compression > 0) {
+      rows.splice(4, 0, both('Droop stop', x => (x === w ? h('span', { class: 'bad' }, `topped out: pulls down ${Math.round(d.force)} N`) : '—')));
+    }
+  }
+  return rows;
 }
 
 function renderMeasures() {
@@ -459,12 +489,16 @@ function renderMeasures() {
     return;
   }
   const M = S.measures;
-  const warn = ['front', 'rear'].filter(w => M[w].m.bump).map(w => h('p', { class: 'cap axlewarn' },
-    `${cap(w)}: at this ride height the suspension sits on its ${M[w].m.bump === 'bump' ? 'bump stop' : 'droop limit'}. The ride height shown is past where the car would stop.`));
+  const warn = ['front', 'rear'].filter(w => M[w].m.bump?.compression > 0).map(w => {
+    const m = M[w].m;
+    return h('p', { class: 'cap axlewarn' },
+      `${cap(w)}: sits on its bump stop. The rubber carries ${Math.round(m.bump.share * 100)}% of the corner's weight, so over bumps the ${w} is much stiffer than its spring alone: ` +
+      `${(m.wheelRate / 1000).toFixed(0)} kN/m at the wheel instead of ${(m.springRate / 1000).toFixed(0)}.`);
+  });
   el.replaceChildren(
     h('h2', {}, 'Measurements'),
     h('p', { class: 'cap' }, 'Worked out from the car\'s geometry in your game files. ', h('b', {}, 'Ride height is estimated'),
-      ': it assumes the car sits at its design position on its own default springs. Changes follow from the geometry.'),
+      ': it assumes the car sits at its design position on the default setup. Changes follow from the geometry, and the bump stops from their rubber data.'),
     ...warn,
     h('div', { class: 'mwrap' },
       h('table', { class: 'mtable' },
@@ -484,8 +518,8 @@ function hintFor(p) {
   if (!w) return '';
   const m = M[w].m;
   switch (p.suffix) {
-    case 'AdjusterRing': return `${mm(m.rideHeight)} ride height (est.)`;
-    case 'SpringStiffness': return `${(m.wheelRate / 1000).toFixed(1)} kN/m at the wheel · ${m.frequency.toFixed(2)} Hz`;
+    case 'AdjusterRing': return `${mm(m.rideHeight)} ride height (est.)${m.bump?.compression > 0 ? ', on the bump stop' : ''}`;
+    case 'SpringStiffness': return `${(m.springRate / 1000).toFixed(1)} kN/m at the wheel · ${(Math.sqrt(m.springRate / S.axles[w].sprungMass) / (2 * Math.PI)).toFixed(2)} Hz`;
     case 'Camber': return Math.abs(m.camber - S.current.values[p.id]) > 0.005 ? `${m.camber.toFixed(2)}° at ride height` : '';
     case 'Toe': {
       const t = m.toeSetting;

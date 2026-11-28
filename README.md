@@ -55,6 +55,12 @@ How the numbers are made:
   sprung weight through the geometry's motion ratio, and the spring's free length is fixed by
   assuming the car sits at its design position on its own default ring and spring. Changes follow
   from the geometry; the absolute figure rests on that assumption.
+- **Bump stops** are the game's: each suspension names a rubber stop (`DA_Bumpstop_NN`: length,
+  base area, taper, Mooney-Rivlin C1 and C2) and a gap, resolved through the package's imports.
+  The Stratos stops sit on the damper (`OnDamper`) and touch once it has shortened by the gap;
+  their force is the Mooney-Rivlin compression of the tapered block, slice by slice (the game's
+  constants and shape, the textbook law). The ride height is where spring and stops hold the
+  weight; the page shows how much a touching stop carries and the wheel rate with it.
 
 `setups-data/<slug>.json` (ranges, steps, options, the game's defaults) is written by
 `tools/build_setups_data.py`, on a machine with the game and an acr-setup-engineer checkout

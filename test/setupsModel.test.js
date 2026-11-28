@@ -62,3 +62,18 @@ test('changed lists the values that differ from the base', () => {
 test('check refuses fractions on a whole-number setting', () => {
   assert.equal(check(P('Differentials.Rear.LSDFrictionPlates'), 3.5).ok, false);
 });
+
+test('a rubber bump stop: nothing before contact, then progressively stiffer', async () => {
+  const { rubberForce } = await import('../js/setups/derived.js');
+  // DA_Bumpstop_17, the Stratos front stop
+  const stop = { Length: 0.03, BaseArea: 0.002, AreaReduction: 0.35, C1Coeff: 0.75, C2Coeff: 0.16 };
+  assert.equal(rubberForce(stop, 0), 0);
+  assert.equal(rubberForce(stop, -0.01), 0);
+  const f = [0.002, 0.005, 0.01, 0.02].map(d => rubberForce(stop, d));
+  for (let i = 1; i < f.length; i++) assert.ok(f[i] > f[i - 1]);
+  // stiffer per millimetre the further in: progressive
+  assert.ok((f[3] - f[2]) / 10 > (f[1] - f[0]) / 3);
+  assert.equal(rubberForce(stop, 0.03), Infinity);
+  // a straight block of the same rubber is stiffer than the tapered one
+  assert.ok(rubberForce({ ...stop, AreaReduction: 0 }, 0.005) > f[1]);
+});

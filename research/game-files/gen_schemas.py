@@ -34,6 +34,7 @@ ROOTS = {
     'CarData': R['0x149e4c150']['props'] + R['0x1497b1340']['props'],
     'CustomSuspension': R['0x1497a9fb0']['props'],
     'BrakeDiscAsset': R['0x1497b4750']['props'],
+    'Bumpstop': R['0x1497be2c8']['props'],
     'DBWheelsSet': None, 'DBWheel': None, 'DBTire': None, 'TyreData': None, 'DBDisc': None,
     'DBCaliper': None, 'DBPad': None, 'DBReferencesList': None,
 }

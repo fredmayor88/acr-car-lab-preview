@@ -22,8 +22,18 @@ test('the browser reader decodes the Stratos exactly as the Python tools do', { 
   assert.equal(car.mass, py.MassKG);
   assert.equal(car.wheelbase, py.Suspensions.Wheelbase);
   assert.deepEqual(car.hub.front, py.Suspensions.HubFront);
-  assert.deepEqual(car.suspension.front, json('research/game-files/stratos/suspension_front.json'));
-  assert.deepEqual(car.suspension.rear, json('research/game-files/stratos/suspension_rear.json'));
+  // the decode, less the bump stops the reader resolves on top of it
+  const plain = susp => {
+    const c = structuredClone(susp);
+    delete c.BpUpDef.stop; delete c.BpDnDef.stop;
+    return c;
+  };
+  assert.deepEqual(plain(car.suspension.front), json('research/game-files/stratos/suspension_front.json'));
+  assert.deepEqual(plain(car.suspension.rear), json('research/game-files/stratos/suspension_rear.json'));
+  assert.equal(car.suspension.front.BpUpDef.stop.asset, 'DA_Bumpstop_17');
+  assert.equal(car.suspension.rear.BpUpDef.stop.asset, 'DA_Bumpstop_18');
+  assert.equal(car.suspension.front.BpDnDef.stop.asset, 'DA_Bumpstop_08');
+  assert.equal(Math.round(car.suspension.front.BpUpDef.stop.Length * 1000), 30);
   assert.equal(car.compounds.TarmacSoft.rear.tyre.code, '315/35R15');
   assert.equal(Math.round(car.compounds.TarmacSoft.rear.tyre.width * 1000), 315);
   assert.equal(Math.round(car.compounds.GravelSoft.front.tyre.width * 1000), 175);

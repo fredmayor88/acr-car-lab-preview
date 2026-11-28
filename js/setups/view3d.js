@@ -10,10 +10,10 @@ import { Corner } from './kinematics.js';
 const TAU = Math.PI * 2;
 const VIEWS = {
   three: { yaw: -0.75, pitch: 0.32 },
-  front: { yaw: 0, pitch: 0.06 },
+  front: { yaw: Math.PI, pitch: 0.06 }, // yaw 0 looks at the car from behind
   side: { yaw: -Math.PI / 2, pitch: 0.04 },
   top: { yaw: Math.PI, pitch: Math.PI / 2 - 0.001 }, // front of the car at the top
-  rear: { yaw: Math.PI, pitch: 0.06 },
+  rear: { yaw: 0, pitch: 0.06 },
 };
 
 function rotY(a) { const c = Math.cos(a), s = Math.sin(a); return p => [c * p[0] + s * p[2], p[1], -s * p[0] + c * p[2]]; }
@@ -94,7 +94,7 @@ export class View3D {
     ctx.clearRect(0, 0, W, H);
     const css = getComputedStyle(c);
     const col = name => css.getPropertyValue(name).trim();
-    const colours = { grid: col('--line'), chassis: col('--muted'), link: col('--data'),
+    const colours = { grid: col('--line'), chassis: col('--muted'), link: col('--data'), stop: col('--fg-strong'),
       tyre: col('--fg'), disc: col('--warn'), spring: col('--accent'), text: col('--muted-text'),
       mark: col('--accent-text') };
     if (!this.scene) return;
@@ -185,6 +185,9 @@ export function buildScene(scene, k = 1) {
         if (j.Type === 4) segs.push({ a: at(j.Body_1, j.Attachment_Inside), b: at('hub', j.Attachment_Outside), kind: 'link', width: 2.2 });
         if (j.Body_1 === '' || j.Body_1 === undefined) carPoints[which].push(W(j.Attachment_Inside));
       }
+      // bump stop: the rubber block on the damper and the cap it closes on
+      const stop = ax.axle.stops?.up;
+      if (stop) segs.push(...bumpStop(at(stop.line.carBody, stop.line.carPoint), at(stop.line.hubBody, stop.line.hubPoint), stop, ax.m.bump));
       // spring: a helix between its two points
       const s1 = at(ax.axle.spring.carBody, ax.axle.spring.carPoint);
       const s2 = at(ax.axle.spring.hubBody, ax.axle.spring.hubPoint);
@@ -235,6 +238,51 @@ export function buildScene(scene, k = 1) {
   // ground grid
   for (let x = -1.5; x <= 1.5001; x += 0.5) segs.push({ a: [x, 0, -2.4], b: [x, 0, 2.4], kind: 'grid', width: 0.6 });
   for (let z = -2.4; z <= 2.4001; z += 0.4) segs.push({ a: [-1.5, 0, z], b: [1.5, 0, z], kind: 'grid', width: 0.6 });
+  return segs;
+}
+
+/** Two unit vectors at right angles to n (a unit vector). */
+function across(n) {
+  const t = Math.abs(n[1]) < 0.9 ? [0, 1, 0] : [1, 0, 0];
+  let u = [n[1] * t[2] - n[2] * t[1], n[2] * t[0] - n[0] * t[2], n[0] * t[1] - n[1] * t[0]];
+  const ul = Math.hypot(...u); u = u.map(x => x / ul);
+  const v = [n[1] * u[2] - n[2] * u[1], n[2] * u[0] - n[0] * u[2], n[0] * u[1] - n[1] * u[0]];
+  return [u, v];
+}
+
+/**
+ * A bump stop on the damper line from car end C to hub end H: the rubber block hangs from the
+ * car end (a frustum, base and tip at their real areas) and the cap it closes on is fixed to the
+ * hub end, placed so they meet when the damper has shortened by the gap. Pressed in, the block
+ * is drawn shortened by its compression and in the warning colour.
+ */
+function bumpStop(C, H, stop, m) {
+  const d = [C[0] - H[0], C[1] - H[1], C[2] - H[2]];
+  const Ld = Math.hypot(...d);
+  const n = d.map(x => x / Ld); // hub end -> car end
+  const [u, v] = across(n);
+  const Lc = stop.length0 - stop.gap; // damper length at first touch
+  const Lr = stop.Length;
+  const hang = Math.max(0.005, Math.min(0.035, Lc - Lr - 0.02)); // base below the car end
+  const capAt = Lc - hang - Lr; // from the hub end
+  const pressed = m?.compression > 0;
+  const rubber = Math.max(0.002, Lr - (m?.compression ?? 0));
+  const at = dist => [0, 1, 2].map(k => H[k] + n[k] * dist); // a point on the line, from the hub end
+  const rBase = Math.sqrt(stop.BaseArea / Math.PI);
+  const rTip = Math.sqrt(stop.BaseArea * (1 - (stop.AreaReduction || 0)) / Math.PI);
+  const base = at(Ld - hang), tip = at(Ld - hang - rubber), cap = at(capAt);
+  const kind = pressed ? 'disc' : 'stop';
+  const segs = [];
+  const ring = (c, r, k, w) => segs.push(...polyline(circle(c, u, v, r, 16), k, w));
+  ring(base, rBase, kind, 1.3);
+  ring(tip, rTip, kind, 1.3);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * TAU, cu = Math.cos(a), sv = Math.sin(a);
+    segs.push({ a: [0, 1, 2].map(k => base[k] + rBase * (cu * u[k] + sv * v[k])),
+      b: [0, 1, 2].map(k => tip[k] + rTip * (cu * u[k] + sv * v[k])), kind, width: 1 });
+  }
+  ring(cap, rBase * 1.3, 'chassis', 1.4);
+  segs.push({ a: H, b: cap, kind: 'chassis', width: 2.4 }); // the damper body up to its cap
   return segs;
 }
 

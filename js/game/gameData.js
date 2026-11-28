@@ -6,7 +6,7 @@
 // In the browser it wraps a FileSystemDirectoryHandle; in the tests, the local install.
 
 import { parseToc, readChunk } from './iostore.js';
-import { parsePackage } from './zen.js';
+import { importedPackage, parsePackage } from './zen.js';
 import { Decoder, dataTableRows, decodeAsset, readHeader } from './unversioned.js';
 
 const MOUNT = '../../../acr/Content/';
@@ -90,6 +90,20 @@ export function tyreSize(code) {
   return { width: w, radius: (Number(m[3]) * 0.0254) / 2 + w * Number(m[2]) / 100 };
 }
 
+/** A suspension asset, with its bump stops (bump and droop) resolved to their rubber data. */
+async function suspension(paks, schemas, path) {
+  const pkg = await paks.package(MOUNT + path + '.uasset');
+  const susp = decodeAsset(pkg, schemas, 'CustomSuspension');
+  for (const key of ['BpUpDef', 'BpDnDef']) {
+    const def = susp[key];
+    const ref = importedPackage(pkg, def?.Bumpstop);
+    if (!ref) continue;
+    const stop = decodeAsset(await paks.package(MOUNT + ref.replace(/^\/Game\//, '') + '.uasset'), schemas, 'Bumpstop');
+    def.stop = { asset: ref.split('/').pop(), ...stop };
+  }
+  return susp;
+}
+
 /**
  * cfg = { car: asset path of DA_<Car>, suspensionFront, suspensionRear, wheelsSet: DT row,
  *         discs: [disc ids to size] }
@@ -97,10 +111,8 @@ export function tyreSize(code) {
 export async function loadCar(paks, schemas, cfg) {
   await paks.load();
   const car = decodeAsset(await paks.package(MOUNT + cfg.car + '.uasset'), schemas, 'CarData');
-  const front = decodeAsset(await paks.package(MOUNT + cfg.suspensionFront + '.uasset'), schemas,
-    'CustomSuspension');
-  const rear = decodeAsset(await paks.package(MOUNT + cfg.suspensionRear + '.uasset'), schemas,
-    'CustomSuspension');
+  const front = await suspension(paks, schemas, cfg.suspensionFront);
+  const rear = await suspension(paks, schemas, cfg.suspensionRear);
 
   const [wheelsSets, wheels, tires, discs] = await Promise.all(
     ['WheelsSets', 'Wheels', 'Tires', 'Discs'].map(k => table(paks, schemas, k)));
