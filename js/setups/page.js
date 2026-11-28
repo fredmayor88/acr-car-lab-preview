@@ -378,7 +378,7 @@ function anchored(id, fn) {
 
 // The body on its springs, dampers, bump stops and anti-roll bars, the wheels welded to the
 // ground (dynamics.js). Built for the setup on screen; rebuilt when it changes.
-const SIM = { on: false, sim: null, corners: null, frame: 0, last: 0, values: null, pending: null, weld: true, changedAt: 0, dirty: false };
+const SIM = { on: false, sim: null, corners: null, frame: 0, last: 0, values: null, pending: null, weld: false, changedAt: 0, dirty: false };
 
 function setupFor(w) {
   const A = cap(w), v = S.current.values;
@@ -508,7 +508,6 @@ function renderReadout(snap, arb) {
 /** Pin the 3D view to the top of the window while the page scrolls under it. */
 function setFloat(on) {
   $('.viewer').classList.toggle('floating', on);
-  localStorage.setItem('acr-car-lab-float', on ? 'on' : 'off');
   fitFloat();
   requestAnimationFrame(() => view?.draw());
 }
@@ -570,13 +569,13 @@ function layout() {
                 h('label', { class: 'exag' }, h('input', { type: 'checkbox', id: 'exag', onchange: e => { view.exaggerate = e.target.checked ? 10 : 1; view.draw(); } }), 'Angles ×10')),
               h('div', { class: 'viewrow' },
                 h('label', { class: 'exag weld', id: 'weldbox', hidden: true },
-                  h('input', { type: 'checkbox', id: 'weld', checked: true }), 'Wheels welded'),
+                  h('input', { type: 'checkbox', id: 'weld' }), 'Wheels welded'),
                 h('label', { class: 'exag', id: 'dampbox', hidden: true },
                   h('input', { type: 'checkbox', id: 'nodamp', onchange: e => {
                     if (SIM.sim) { SIM.sim.dampers = !e.target.checked; SIM.dirty = true; }
                   } }), 'Dampers off'),
                 h('label', { class: 'exag' },
-                  h('input', { type: 'checkbox', id: 'float', checked: localStorage.getItem('acr-car-lab-float') === 'on',
+                  h('input', { type: 'checkbox', id: 'float',
                     onchange: e => setFloat(e.target.checked) }), 'Float on top'))),
             h('div', { class: 'viewempty', id: 'viewempty' }),
             h('div', { class: 'readout', id: 'readout', hidden: true }),
@@ -586,7 +585,6 @@ function layout() {
               'aria-controls': 'simhelp', 'aria-label': 'How the 3D view works', onclick: toggleHelp }, '?'))),
         h('section', { class: 'measures', id: 'measures' }),
         h('section', { class: 'editor', id: 'editor' }))));
-  setFloat(localStorage.getItem('acr-car-lab-float') === 'on');
   const listOpen = localStorage.getItem('acr-car-lab-setlist') !== 'closed';
   $('#grid').classList.toggle('collapsed', !listOpen);
   view = new View3D($('#view'));

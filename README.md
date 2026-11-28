@@ -26,7 +26,7 @@ factor is fitted, not read — see below.
   grabbed point follows the hand on a stiff spring, and an arrow shows the force. Let go and the
   car settles on the setup's springs, bump stops, dampers (slow, fast and the game's knee speeds)
   and anti-roll bars, with the game's sprung mass and pitch and roll inertia. **Wheels welded**
-  keeps the wheels on the ground; unticked, each wheel is its hub's mass on its tyre (the game's
+  (off at first) keeps the wheels on the ground; unticked, each wheel is its hub's mass on its tyre (the game's
   vertical stiffness, deflated carcass plus a gain per psi of the setup's pressure, and its
   damping), so the car can be lifted clear and dropped. The tyres squash in both modes (drawn
   flat where they meet the ground); the anti-roll bars are the bold white U across each axle,
