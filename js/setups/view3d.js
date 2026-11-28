@@ -157,7 +157,7 @@ export class View3D {
     ctx.clearRect(0, 0, W, H);
     const css = getComputedStyle(c);
     const col = name => css.getPropertyValue(name).trim();
-    const colours = { grid: col('--line'), chassis: col('--muted'), link: col('--data'), stop: col('--fg-strong'), arb: col('--data'),
+    const colours = { grid: col('--line'), chassis: col('--muted'), link: col('--data'), stop: col('--fg-strong'), arb: col('--fg-strong'),
       tyre: col('--fg'), disc: col('--warn'), spring: col('--accent'), text: col('--muted-text'),
       mark: col('--accent-text') };
     if (!this.scene) return;
@@ -185,6 +185,15 @@ export class View3D {
       const p = this.project(lab.at, W, H);
       if (p) ctx.fillText(lab.text, p[0] + 6, p[1] - 4);
     }
+    // the parts' own labels (the anti-roll bars), in their colour, centred under the part
+    ctx.textAlign = 'center';
+    for (const lab of segs.labels || []) {
+      const p = this.project(lab.at, W, H);
+      if (!p) continue;
+      ctx.fillStyle = colours[lab.kind];
+      ctx.fillText(lab.text, p[0], p[1] + 15);
+    }
+    ctx.textAlign = 'left';
     if (this.mode === 'push') this.drawHandles(ctx, W, H, colours);
   }
 
@@ -379,7 +388,7 @@ export function buildScene(scene, k = 1) {
         const ball = at(arb.ballBody, arb.ball);
         const end = W(arb.end);
         const tip = [ball[0], ball[1] + 0.07, ball[2]];
-        segs.push({ a: end, b: tip, kind: 'arb', width: 1.8, dash: [5, 3] }, { a: tip, b: ball, kind: 'arb', width: 1.2, dash: [5, 3] });
+        segs.push({ a: end, b: tip, kind: 'arb', width: 2.2 }, { a: tip, b: ball, kind: 'arb', width: 1.4 });
         arbEnds[which].push(end);
       }
       // ride-height marker: ground to the body datum under the wheel centre
@@ -387,7 +396,13 @@ export function buildScene(scene, k = 1) {
       segs.push({ a: [datum[0], 0, z0], b: datum, kind: 'mark', width: 1, dash: [3, 3] });
     }
   }
-  for (const which of ['front', 'rear']) if (arbEnds[which].length === 2) segs.push({ a: arbEnds[which][0], b: arbEnds[which][1], kind: 'arb', width: 2.4, dash: [5, 3] });
+  segs.labels = [];
+  for (const which of ['front', 'rear']) {
+    if (arbEnds[which].length !== 2) continue;
+    const [a, b] = arbEnds[which];
+    segs.push({ a, b, kind: 'arb', width: 3.4 });
+    segs.labels.push({ at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], text: `${which === 'front' ? 'Front' : 'Rear'} ARB`, kind: 'arb' });
+  }
   // chassis: join the car-side points across the car and along each side
   for (const which of ['front', 'rear']) {
     const pts = carPoints[which];
