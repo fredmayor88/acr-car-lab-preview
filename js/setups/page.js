@@ -1,0 +1,523 @@
+// The Setups tab: a list of setups on the left (the game's defaults and the player's own, from
+// the save file), the running gear in 3D with the measurements it works out to, and an editor
+// for every setup value, checked against the car's legal values. Saving adds the setup to the
+// game's save file, after a backup.
+//
+// Data: setups-data/<slug>.json (ranges, options, defaults: tools/build_setups_data.py).
+// Geometry, tyres, discs: read from the player's own install (js/game/), Chrome and Edge only.
+
+import '../theme.js';
+import { onThemeChange } from '../theme.js';
+import { Paks, loadCar } from '../game/gameData.js';
+import { Axle } from './derived.js';
+import { View3D } from './view3d.js';
+import { changed, check, decimals, format, isNumeric, options, parse, problems, settle, step } from './model.js';
+import { addSetup, listSetups, parseSave, serializeSave, valuesFromSave } from './savefile.js';
+import * as F from './folders.js';
+
+const root = document.getElementById('setups');
+const slug = root.dataset.car;
+const SITE = new URL('../../', import.meta.url);
+
+const S = {
+  data: null, schemas: null,
+  game: null, gameStatus: 'idle', gameError: '', gameHandle: null,
+  axles: null, measures: null,
+  saveDir: null, saveStatus: 'idle', saveError: '', save: null, mine: [],
+  current: null, // { kind: 'default'|'save', key, name, base, values }
+  compound: null,
+  notes: {}, errors: {},
+  saved: '',
+};
+
+const h = (tag, attrs = {}, ...kids) => {
+  const n = document.createElement(tag);
+  for (const k in attrs) {
+    const v = attrs[k];
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') n.className = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (k === 'html') n.innerHTML = v;
+    else n.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) n.append(typeof kid === 'object' ? kid : String(kid));
+  return n;
+};
+const $ = sel => root.querySelector(sel);
+const mm = m => `${Math.round(m * 1000)} mm`;
+const signed = (x, d = 0) => {
+  const r = Number(x.toFixed(d)); // round first, so -0.0001 shows as ±0, not −0
+  return `${r > 0 ? '+' : r < 0 ? '−' : '±'}${Math.abs(r).toFixed(d)}`;
+};
+
+// ------------------------------------------------------------------ boot
+
+async function boot() {
+  const [data, schemas] = await Promise.all([
+    fetch(new URL(`setups-data/${slug}.json`, SITE)).then(r => r.json()),
+    fetch(new URL('js/game/schemas.json', SITE)).then(r => r.json()),
+  ]);
+  S.data = data; S.schemas = schemas;
+  layout();
+  pick({ kind: 'default', key: data.setups[0].name });
+  if (DEV) {
+    S.save = parseSave(new Uint8Array(await (await fetch('/__save')).arrayBuffer()));
+    S.mine = listSetups(S.save).filter(s => s.car === S.data.saveId).sort((a, b) => b.time - a.time);
+    S.saveStatus = 'ready';
+    await loadGame(null, devSource());
+    return;
+  }
+  if (F.supported()) {
+    const g = await F.recall('game').catch(() => null);
+    if (g) { S.gameHandle = g; if (await F.permission(g, 'read') === 'granted') loadGame(g); else S.gameStatus = 'reconnect'; }
+    const s = await F.recall('saves').catch(() => null);
+    if (s) { S.saveDir = s; if (await F.permission(s, 'readwrite') === 'granted') loadSave(); else S.saveStatus = 'reconnect'; }
+  }
+  renderAll();
+}
+
+// ------------------------------------------------------------------ game files
+
+// Local development only (tools/devserver.mjs): ?devpaks on localhost reads the game files over
+// HTTP byte ranges instead of through the folder picker, which automation cannot operate.
+const DEV = location.hostname === 'localhost' && new URLSearchParams(location.search).has('devpaks');
+class RemoteBlob {
+  constructor(url, size, a = 0, b = size) { this.url = url; this.size = b - a; this.a = a; this.b = b; this.total = size; }
+  slice(a, b) { return new RemoteBlob(this.url, this.total, this.a + a, this.a + Math.min(b, this.size)); }
+  async arrayBuffer() {
+    const r = await fetch(this.url, { headers: { range: `bytes=${this.a}-${this.b - 1}` } });
+    return r.arrayBuffer();
+  }
+}
+function devSource() {
+  let list = null;
+  const sizes = async () => (list ??= new Map(await (await fetch('/__paks/')).json()));
+  return {
+    names: async () => [...(await sizes()).keys()],
+    file: async n => new RemoteBlob(`/__paks/${encodeURIComponent(n)}`, (await sizes()).get(n)),
+  };
+}
+
+async function connectGame() {
+  try {
+    const dir = S.gameStatus === 'reconnect' && S.gameHandle && await F.request(S.gameHandle, 'read')
+      ? S.gameHandle : await window.showDirectoryPicker({ id: 'acr-game', mode: 'read' });
+    await loadGame(dir);
+  } catch (e) {
+    if (e.name !== 'AbortError') { S.gameStatus = 'error'; S.gameError = e.message; renderAll(); }
+  }
+}
+
+async function loadGame(dir, source = null) {
+  S.gameStatus = 'loading'; renderStatus();
+  try {
+    if (!source) {
+      const paks = await F.paksFolder(dir);
+      if (!paks) throw new Error('No game files there. Pick the "Assetto Corsa Rally" folder (Steam: Manage, Browse local files).');
+      source = F.paksSource(paks);
+    }
+    const { decompress } = await import('../../vendor/ooz-wasm/index.js');
+    const discs = S.data.params.filter(p => p.suffix === 'Disc').flatMap(p => p.options.map(o => o.id));
+    S.game = await loadCar(new Paks(source, decompress), S.schemas,
+      { ...S.data.assets, wheelsSet: S.data.wheelsSet, discs });
+    S.axles = { front: new Axle(S.game, 'front'), rear: new Axle(S.game, 'rear') };
+    const def = S.data.setups.find(s => s.surface === 'Tarmac') ?? S.data.setups[0];
+    for (const w of ['front', 'rear']) {
+      S.axles[w].setDefault(axleValues(w, { ...def.values,
+        [`Suspensions.${cap(w)}.AdjusterRing`]: S.axles[w].ring0, [`Suspensions.${cap(w)}.SpringStiffness`]: S.axles[w].k0 }));
+    }
+    if (dir) { await F.remember('game', dir); S.gameHandle = dir; }
+    S.gameStatus = 'ready';
+  } catch (e) {
+    S.gameStatus = 'error'; S.gameError = e.message;
+    console.error(e);
+  }
+  renderAll();
+}
+
+const cap = w => w[0].toUpperCase() + w.slice(1);
+
+function axleValues(which, v) {
+  const A = cap(which);
+  return {
+    ring: v[`Suspensions.${A}.AdjusterRing`], k: v[`Suspensions.${A}.SpringStiffness`],
+    camber: v[`Wheels.${A}.Camber`] ?? 0, toe: v[`Wheels.${A}.Toe`] ?? 0,
+  };
+}
+
+function compute() {
+  S.measures = null;
+  if (!S.game || !S.current) return;
+  const comp = S.game.compounds[S.compound] ?? Object.values(S.game.compounds)[0];
+  const out = {};
+  for (const w of ['front', 'rear']) {
+    const m = S.axles[w].measure(axleValues(w, S.current.values), comp[w].tyre.radius);
+    const discId = S.current.values[`Brakes.${cap(w)}.Disc`];
+    out[w] = { m, tyre: comp[w].tyre, disc: S.game.discs[discId] ?? null };
+  }
+  S.measures = out;
+}
+
+// ------------------------------------------------------------------ save file
+
+async function connectSaves() {
+  try {
+    let dir = S.saveStatus === 'reconnect' && S.saveDir && await F.request(S.saveDir, 'readwrite') ? S.saveDir : null;
+    if (!dir) dir = await window.showDirectoryPicker({ id: 'acr-saves', mode: 'readwrite' });
+    if (!await F.isSaveFolder(dir)) throw new Error(`No ${F.SAVE_FILE} there. The folder is %LOCALAPPDATA%\\acr\\Saved\\SaveGames: paste that into the folder bar of the picker.`);
+    S.saveDir = dir;
+    await F.remember('saves', dir);
+    await loadSave();
+  } catch (e) {
+    if (e.name !== 'AbortError') { S.saveStatus = 'error'; S.saveError = e.message; }
+  }
+  renderAll();
+}
+
+async function loadSave() {
+  try {
+    S.save = parseSave(await F.readSave(S.saveDir));
+    S.mine = listSetups(S.save).filter(s => s.car === S.data.saveId)
+      .sort((a, b) => b.time - a.time);
+    S.saveStatus = 'ready';
+  } catch (e) {
+    S.saveStatus = 'error'; S.saveError = e.message;
+  }
+  renderAll();
+}
+
+async function saveToGame() {
+  const name = $('#save-name').value.trim();
+  const track = $('#save-track').value;
+  const surface = $('#save-surface').value;
+  const closed = $('#save-closed').checked;
+  const msg = $('#save-msg');
+  if (DEV) return say(msg, 'Development mode reads the save file but never writes it.', true);
+  const bad = problems(S.data.params, S.current.values);
+  if (!name) return say(msg, 'Give the setup a name.', true);
+  if (!closed) return say(msg, 'Close the game first, then tick the box: the game rewrites this file when it exits.', true);
+  if (bad.length) return say(msg, `Fix ${bad.length} value${bad.length > 1 ? 's' : ''} first.`, true);
+  try {
+    // re-read: the file may have changed since it was listed
+    const fresh = parseSave(await F.readSave(S.saveDir));
+    const versions = listSetups(fresh).map(s => s.version).filter(v => /^\d+\.\d+/.test(v));
+    const version = versions.sort(cmpVersion).pop() ?? `${S.data.gameVersion}.0.0`;
+    const template = S.current.kind === 'save'
+      ? fresh.cars.find(c => (c.id.s ?? c.id) === S.data.saveId)?.setups[S.current.index] : undefined;
+    const next = addSetup(fresh, S.data.params, S.current.values,
+      { name, track, surface: surface || null, carId: S.data.saveId, version, template });
+    const bytes = serializeSave(next);
+    parseSave(bytes); // never write something this reader could not read back
+    const backup = await F.writeSave(S.saveDir, bytes);
+    S.saved = `Saved "${name}" for ${track}. The previous file is in SaveGames\\${backup}.`;
+    await loadSave();
+  } catch (e) {
+    say(msg, `Not saved: ${e.message}`, true);
+  }
+}
+
+function cmpVersion(a, b) {
+  const x = a.split('.').map(Number), y = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+  return 0;
+}
+
+function say(el, text, bad) { el.textContent = text; el.classList.toggle('bad', !!bad); }
+
+// ------------------------------------------------------------------ choosing a setup
+
+function pick(src) {
+  if (S.current && changed(S.data.params, S.current.values, S.current.base).size
+      && !confirm('Your changes to this setup are not saved. Switch anyway?')) return;
+  let name, values, surface, track = null, version = null, index = null;
+  if (src.kind === 'default') {
+    const d = S.data.setups.find(s => s.name === src.key);
+    name = `${d.surface} · ${d.preset}`; values = { ...d.values }; surface = d.surface;
+  } else {
+    const s = S.mine.find(x => x.time.getTime() + x.name === src.key);
+    const def = S.data.setups.find(d => d.surface === s.surface) ?? S.data.setups[0];
+    name = s.name; values = settle(S.data.params, { ...def.values, ...valuesFromSave(S.data.params, s.raw) });
+    surface = s.surface; track = s.track; version = s.version; index = s.index;
+  }
+  S.current = { ...src, name, values, base: { ...values }, surface, track, version, index };
+  S.compound = S.data.defaultCompound[surface] ?? (surface === 'Snow' ? 'FullSnow' : S.data.compounds[0].id);
+  S.notes = {}; S.errors = {}; S.saved = '';
+  renderAll();
+}
+
+function setValue(id, v) {
+  S.current.values = settle(S.data.params, { ...S.current.values, [id]: v });
+  S.saved = '';
+  renderAll();
+}
+
+// ------------------------------------------------------------------ rendering
+
+function layout() {
+  root.replaceChildren(
+    h('div', { class: 'gamebar', id: 'status' }),
+    h('div', { class: 'setgrid', id: 'grid' },
+      h('aside', { class: 'setlist', id: 'list' }),
+      h('div', { class: 'setmain' },
+        h('section', { class: 'viewer' },
+          h('div', { class: 'panel viewpanel' },
+            h('canvas', { id: 'view', 'aria-label': 'The running gear in 3D. Drag to turn, scroll or pinch to zoom, double-click to reset.' }),
+            h('div', { class: 'viewctl' },
+              ...['three', 'front', 'side', 'top'].map(v => h('button', { type: 'button', onclick: () => view.setView(v) },
+                { three: '3D', front: 'Front', side: 'Side', top: 'Top' }[v])),
+              h('label', { class: 'exag' }, h('input', { type: 'checkbox', id: 'exag', onchange: e => { view.exaggerate = e.target.checked ? 10 : 1; view.draw(); } }), 'Angles ×10')),
+            h('div', { class: 'viewempty', id: 'viewempty' }))),
+        h('section', { class: 'measures', id: 'measures' }),
+        h('section', { class: 'editor', id: 'editor' }),
+        h('section', { class: 'savebox', id: 'savebox' }))));
+  const listOpen = localStorage.getItem('acr-car-lab-setlist') !== 'closed';
+  $('#grid').classList.toggle('collapsed', !listOpen);
+  view = new View3D($('#view'));
+  onThemeChange(() => view.draw());
+}
+let view;
+
+function renderAll() {
+  if (!S.data) return;
+  compute();
+  renderStatus(); renderList(); renderMeasures(); renderEditor(); renderSave(); renderView();
+}
+
+function renderStatus() {
+  const el = $('#status');
+  if (!el) return;
+  const items = [];
+  if (!F.supported()) {
+    items.push(h('p', { class: 'note' }, 'The 3D view, the measurements and saving into the game read your game install, which needs ',
+      h('b', {}, 'Chrome or Edge'), ' on the computer with the game. The setups and the editor below work in any browser.'));
+  } else {
+    const g = {
+      idle: [h('button', { type: 'button', class: 'act', onclick: connectGame }, 'Connect game files'),
+        h('span', { class: 'hint' }, 'Pick the Assetto Corsa Rally folder (Steam: Manage, Browse local files). Read only.')],
+      reconnect: [h('button', { type: 'button', class: 'act', onclick: connectGame }, 'Reconnect game files')],
+      loading: [h('span', { class: 'busy' }, 'Reading the game files…')],
+      ready: [h('span', { class: 'ok' }, '●'), ` Game files: ${S.game?.name ?? ''}, read from your install`],
+      error: [h('button', { type: 'button', class: 'act', onclick: connectGame }, 'Connect game files'), h('span', { class: 'bad' }, S.gameError)],
+    }[S.gameStatus];
+    const s = {
+      idle: [h('button', { type: 'button', class: 'act', onclick: connectSaves }, 'Connect save folder'),
+        h('span', { class: 'hint' }, 'To list your setups and save into the game: %LOCALAPPDATA%\\acr\\Saved\\SaveGames')],
+      reconnect: [h('button', { type: 'button', class: 'act', onclick: connectSaves }, 'Reconnect save folder')],
+      ready: [h('span', { class: 'ok' }, '●'), ` Save file: ${S.mine.length} setup${S.mine.length === 1 ? '' : 's'} of this car`],
+      error: [h('button', { type: 'button', class: 'act', onclick: connectSaves }, 'Connect save folder'), h('span', { class: 'bad' }, S.saveError)],
+    }[S.saveStatus];
+    items.push(h('div', { class: 'conn' }, ...g), h('div', { class: 'conn' }, ...s));
+  }
+  el.replaceChildren(...items);
+}
+
+function renderList() {
+  const el = $('#list');
+  const toggle = h('button', { type: 'button', class: 'listtoggle', 'aria-expanded': String(!$('#grid').classList.contains('collapsed')),
+    onclick: () => { const g = $('#grid'); g.classList.toggle('collapsed'); localStorage.setItem('acr-car-lab-setlist', g.classList.contains('collapsed') ? 'closed' : 'open'); renderList(); } },
+  $('#grid').classList.contains('collapsed') ? 'Setups ›' : '‹ Hide');
+  const item = (src, title, sub, warn) => {
+    const on = S.current && S.current.kind === src.kind && S.current.key === src.key;
+    return h('li', {}, h('button', { type: 'button', class: on ? 'on' : '', 'aria-current': on ? 'true' : null, onclick: () => pick(src) },
+      h('span', { class: 't' }, title), sub && h('span', { class: 's' }, sub), warn && h('span', { class: 'w' }, warn)));
+  };
+  const defaults = S.data.setups.map(s => item({ kind: 'default', key: s.name }, s.name, `Game default · ACR ${S.data.gameVersion}`));
+  const mine = S.mine.map(s => {
+    const v = settle(S.data.params, { ...(S.data.setups.find(d => d.surface === s.surface) ?? S.data.setups[0]).values, ...valuesFromSave(S.data.params, s.raw) });
+    const bad = problems(S.data.params, v).length;
+    const old = !s.version.startsWith(S.data.gameVersion + '.');
+    return item({ kind: 'save', key: s.time.getTime() + s.name }, s.name,
+      `${s.track}${s.surface ? ' · ' + s.surface : ''} · ${s.time.toLocaleDateString()}`,
+      old ? `Made in ACR ${s.version.split('.').slice(0, 2).join('.')}${bad ? `: ${bad} value${bad > 1 ? 's' : ''} no longer legal` : ''}` : bad ? `${bad} value${bad > 1 ? 's' : ''} not legal` : '');
+  });
+  el.replaceChildren(toggle,
+    h('div', { class: 'listbody' },
+      h('h3', {}, 'Game defaults'), h('ul', {}, ...defaults),
+      h('h3', {}, 'Your setups'),
+      S.saveStatus === 'ready' ? (mine.length ? h('ul', {}, ...mine) : h('p', { class: 'hint' }, 'None for this car yet.'))
+        : h('p', { class: 'hint' }, F.supported() ? 'Connect the save folder to list them.' : 'Needs Chrome or Edge.')));
+}
+
+function measureRows() {
+  const M = S.measures;
+  const both = (label, fn, note) => h('tr', {}, h('th', {}, label, note && h('span', { class: 'mnote' }, note)), h('td', {}, fn('front')), h('td', {}, fn('rear')));
+  const rake = M.rear.m.rideHeight - M.front.m.rideHeight;
+  const toe = w => {
+    const t = M[w].m.toeOut;
+    if (Math.abs(t) < 0.005) return '0.00°';
+    return `${Math.abs(t).toFixed(2)}° ${t > 0 ? 'out' : 'in'}`;
+  };
+  return [
+    both('Ride height', w => mm(M[w].m.rideHeight), 'estimated'),
+    both('Change from the car\'s default', w => `${signed(M[w].m.rideChange * 1000)} mm`),
+    h('tr', {}, h('th', {}, 'Rake', h('span', { class: 'mnote' }, 'rear minus front')), h('td', { colspan: 2 }, `${signed(rake * 1000)} mm`)),
+    both('Wheel rate', w => `${(M[w].m.wheelRate / 1000).toFixed(1)} kN/m`, 'spring × motion ratio²'),
+    both('Motion ratio', w => M[w].m.motionRatio.toFixed(2)),
+    both('Ride frequency', w => `${M[w].m.frequency.toFixed(2)} Hz`),
+    both('Camber at ride height', w => `${M[w].m.camber.toFixed(2)}°`),
+    both('Toe per wheel', toe, 'at ride height'),
+    both('Tyre', w => h('span', {}, M[w].tyre.code, h('span', { class: 'dim' }, ` ${Math.round(M[w].tyre.width * 1000)} wide, ${Math.round(M[w].tyre.radius * 2000)} tall`))),
+    both('Brake disc', w => M[w].disc ? `${Math.round(M[w].disc.diameter * 1000)} × ${Math.round(M[w].disc.thickness * 1000)} mm` : '—'),
+  ];
+}
+
+function renderMeasures() {
+  const el = $('#measures');
+  if (!S.measures) {
+    el.replaceChildren(h('h2', {}, 'Measurements'), h('p', { class: 'cap' },
+      F.supported() ? 'Connect the game files to see ride height, toe in degrees, wheel rates and the parts in 3D.' : 'Needs Chrome or Edge and the game installed.'));
+    return;
+  }
+  const M = S.measures;
+  const warn = ['front', 'rear'].filter(w => M[w].m.bump).map(w => h('p', { class: 'cap axlewarn' },
+    `${cap(w)}: at this ride height the suspension sits on its ${M[w].m.bump === 'bump' ? 'bump stop' : 'droop limit'}. The ride height shown is past where the car would stop.`));
+  el.replaceChildren(
+    h('h2', {}, 'Measurements'),
+    h('p', { class: 'cap' }, 'Worked out from the car\'s geometry in your game files. ', h('b', {}, 'Ride height is estimated'),
+      ': it assumes the car sits at its design position on its own default springs. Changes follow from the geometry.'),
+    ...warn,
+    h('div', { class: 'mwrap' },
+      h('table', { class: 'mtable' },
+        h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Front'), h('th', {}, 'Rear'))),
+        h('tbody', {}, ...measureRows()))),
+    h('div', { class: 'ctl tyrectl' },
+      h('label', { for: 'compound' }, 'Tyres fitted'),
+      h('select', { id: 'compound', onchange: e => { S.compound = e.target.value; renderAll(); } },
+        ...S.data.compounds.map(c => h('option', { value: c.id, selected: c.id === S.compound }, c.label))),
+      h('span', { class: 'hint' }, 'Picked per stage in the game, not part of the setup.')));
+}
+
+function hintFor(p) {
+  const M = S.measures;
+  if (!M) return '';
+  const w = p.axle === 'Front' ? 'front' : p.axle === 'Rear' ? 'rear' : null;
+  if (!w) return '';
+  const m = M[w].m;
+  switch (p.suffix) {
+    case 'AdjusterRing': return `${mm(m.rideHeight)} ride height (est.)`;
+    case 'SpringStiffness': return `${(m.wheelRate / 1000).toFixed(1)} kN/m at the wheel · ${m.frequency.toFixed(2)} Hz`;
+    case 'Camber': return Math.abs(m.camber - S.current.values[p.id]) > 0.005 ? `${m.camber.toFixed(2)}° at ride height` : '';
+    case 'Toe': {
+      const t = m.toeSetting;
+      return Math.abs(t) < 0.005 ? 'no toe' : `${Math.abs(t).toFixed(2)}° ${t > 0 ? 'out' : 'in'} per wheel, ${Math.abs(2 * t).toFixed(2)}° total`;
+    }
+    case 'Disc': return M[w].disc ? `${Math.round(M[w].disc.diameter * 1000)} mm × ${Math.round(M[w].disc.thickness * 1000)} mm` : '';
+    default: return '';
+  }
+}
+
+function control(p) {
+  const v = S.current.values[p.id];
+  const base = S.current.base[p.id];
+  if (!isNumeric(p)) {
+    const opts = options(p, S.current.values);
+    return h('select', { id: `in-${p.id}`, onchange: e => setValue(p.id, e.target.value), 'aria-label': p.label },
+      ...opts.map(o => h('option', { value: o.id, selected: o.id === v }, o.label)));
+  }
+  const d = decimals(p.step);
+  const input = h('input', {
+    id: `in-${p.id}`, class: 'num' + (S.errors[p.id] ? ' bad' : ''), type: 'text', inputmode: 'decimal',
+    value: v === undefined ? '' : Number(v).toFixed(d), 'aria-label': `${p.label}${p.unit ? ', ' + p.unit : ''}`,
+    'aria-invalid': S.errors[p.id] ? 'true' : null,
+    onkeydown: e => {
+      if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+        e.preventDefault();
+        setValue(p.id, step(p, v, e.key === 'ArrowUp' ? 1 : -1, e.shiftKey ? 10 : 1));
+        requestAnimationFrame(() => document.getElementById(`in-${p.id}`)?.focus());
+      } else if (e.key === 'Enter') e.target.blur();
+      else if (e.key === 'Escape') { e.target.value = Number(v).toFixed(d); delete S.errors[p.id]; e.target.blur(); }
+    },
+    onchange: e => {
+      const r = parse(p, e.target.value);
+      if (!r.ok) { S.errors[p.id] = r.error; delete S.notes[p.id]; renderEditor(); return; }
+      delete S.errors[p.id];
+      if (r.note) S.notes[p.id] = r.note; else delete S.notes[p.id];
+      setValue(p.id, r.value);
+    },
+  });
+  const btn = (dir, label) => h('button', {
+    type: 'button', class: 'stepbtn', 'aria-label': `${dir > 0 ? 'Increase' : 'Decrease'} ${p.label}`,
+    disabled: dir > 0 ? v >= p.max : v <= p.min,
+    onclick: e => { delete S.errors[p.id]; delete S.notes[p.id]; setValue(p.id, step(p, v, dir, e.shiftKey ? 10 : 1)); },
+  }, label);
+  return h('span', { class: 'stepper' }, btn(-1, '−'), input, btn(1, '+'));
+}
+
+function renderEditor() {
+  const el = $('#editor');
+  if (!S.current) return;
+  const diff = changed(S.data.params, S.current.values, S.current.base);
+  const bad = new Map(problems(S.data.params, S.current.values).map(x => [x.id, x.error]));
+  const focused = document.activeElement?.id;
+  const sections = [];
+  let cur = null;
+  for (const p of S.data.params) {
+    if (!cur || cur.name !== p.section) { cur = { name: p.section, rows: [] }; sections.push(cur); }
+    const unit = p.unit && isNumeric(p) ? p.unit : '';
+    const range = isNumeric(p) ? `${check(p, p.min).value.toFixed(decimals(p.step))} to ${p.max.toFixed(decimals(p.step))}${unit ? ' ' + unit : ''}${p.step ? `, steps of ${p.step}` : ''}` : '';
+    cur.rows.push(h('div', { class: 'prow' + (diff.has(p.id) ? ' changed' : '') },
+      h('label', { class: 'plabel', for: `in-${p.id}`, title: range }, p.label),
+      h('span', { class: 'pctl' }, control(p), unit && h('span', { class: 'unit' }, unit)),
+      h('span', { class: 'phint' },
+        S.errors[p.id] ? h('span', { class: 'bad' }, S.errors[p.id])
+          : bad.has(p.id) ? h('span', { class: 'bad' }, bad.get(p.id))
+            : S.notes[p.id] ? h('span', { class: 'warnnote' }, S.notes[p.id]) : hintFor(p)),
+      diff.has(p.id) ? h('button', { type: 'button', class: 'reset', title: `Back to ${format(p, S.current.base[p.id])}`,
+        onclick: () => { delete S.errors[p.id]; delete S.notes[p.id]; setValue(p.id, S.current.base[p.id]); } }, 'reset') : h('span')));
+  }
+  el.replaceChildren(
+    h('div', { class: 'edhead' },
+      h('h2', {}, S.current.name),
+      h('p', { class: 'cap' }, S.current.kind === 'default' ? `The game's default setup, ACR ${S.data.gameVersion}.`
+        : `Your setup for ${S.current.track}, made in ACR ${S.current.version}.`,
+      diff.size ? ` ${diff.size} value${diff.size > 1 ? 's' : ''} changed.` : '',
+      ' Type a value or use − and + (Shift for ten steps, arrow keys in a field).')),
+    ...sections.map(s => h('div', { class: 'psection' }, h('h3', {}, s.name), ...s.rows)));
+  if (focused) document.getElementById(focused)?.focus();
+}
+
+function renderSave() {
+  const el = $('#savebox');
+  if (!S.current) return;
+  if (!F.supported()) { el.replaceChildren(); return; }
+  if (S.saveStatus !== 'ready') {
+    el.replaceChildren(h('h2', {}, 'Save into the game'), h('p', { class: 'cap' }, 'Connect the save folder above to save this setup into the game.'));
+    return;
+  }
+  const tracks = [...new Set(listSetups(S.save).map(s => s.track))].sort();
+  const track = S.current.track ?? S.mine[0]?.track ?? tracks[0];
+  const surfaces = ['Tarmac', 'Gravel', 'Snow'];
+  el.replaceChildren(
+    h('h2', {}, 'Save into the game'),
+    h('p', { class: 'cap' }, 'Adds this setup to your save file as a new one; nothing already there changes. A copy of the file goes to SaveGames\\', F.BACKUP_DIR, ' first.'),
+    h('div', { class: 'saverow' },
+      h('div', { class: 'ctl' }, h('label', { for: 'save-name' }, 'Name'),
+        h('input', { id: 'save-name', type: 'text', maxlength: 40, value: S.current.kind === 'save' ? `${S.current.name} (edited)` : `Car Lab ${S.current.name}` })),
+      h('div', { class: 'ctl' }, h('label', { for: 'save-track' }, 'Stage'),
+        h('select', { id: 'save-track' }, ...tracks.map(t => h('option', { value: t, selected: t === track }, t)))),
+      h('div', { class: 'ctl' }, h('label', { for: 'save-surface' }, 'Surface'),
+        h('select', { id: 'save-surface' }, h('option', { value: '' }, 'Any'),
+          ...surfaces.map(s => h('option', { value: s, selected: s === S.current.surface }, s))))),
+    h('label', { class: 'closed' }, h('input', { type: 'checkbox', id: 'save-closed' }), 'The game is closed'),
+    h('button', { type: 'button', class: 'act big', onclick: saveToGame }, 'Save into the game'),
+    h('p', { class: 'savemsg' + (S.saved ? ' good' : ''), id: 'save-msg', role: 'status' }, S.saved));
+}
+
+function renderView() {
+  const empty = $('#viewempty');
+  if (!S.measures) {
+    view.set(null);
+    empty.hidden = false;
+    empty.textContent = S.gameStatus === 'loading' ? 'Reading the game files…'
+      : F.supported() ? 'Connect the game files to see the car.' : 'The 3D view needs Chrome or Edge and the game installed.';
+    return;
+  }
+  empty.hidden = true;
+  view.set({ car: S.game, axles: Object.fromEntries(['front', 'rear'].map(w => [w,
+    { axle: S.axles[w], m: S.measures[w].m, tyre: S.measures[w].tyre, disc: S.measures[w].disc, toeStatic: 0 }])) });
+}
+
+boot().catch(e => {
+  console.error(e);
+  root.replaceChildren(h('p', { class: 'bad' }, `The Setups tab could not start: ${e.message}`));
+});

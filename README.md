@@ -11,6 +11,46 @@ where each gear tops out, shift points, and speed against revs.
 Every gearing number, and every rev limit, is read from the game's own files. Only the rolling
 factor is fitted, not read — see below.
 
+## Setups tab (in development, Lancia Stratos only)
+
+**`lancia-stratos/setups/`**, reached by the **Gearing · Setups** tabs under the car's name.
+
+- **Left:** a collapsible list: the game's default setups, and the player's own from the save
+  file, flagged when a value is no longer legal in this game version.
+- **3D:** the running gear as a wireframe that moves with the setup: suspension links, springs,
+  uprights, tyres at their real width and radius, rims, discs at their real size. Drag to turn,
+  scroll or pinch to zoom, double-click to reset; **Angles ×10** makes toe and camber visible.
+- **Measurements:** ride height (estimated), change from the car's default, rake, motion ratio,
+  wheel rate, ride frequency, camber and toe at ride height, tyre and disc sizes.
+- **Editor:** every setup value, by − / + (Shift: ten steps), arrow keys, or typing. Values are
+  checked against the car's legal range and step; options that depend on another choice (disc,
+  then calipers, then pads) follow it.
+- **Save into the game:** adds the setup to `CarSetupsDataSaveSlot.sav` as a new entry, after a
+  copy of the file goes to `SaveGames\CarLabBackups\`. Only with the game closed.
+
+The 3D view, the measurements and saving read the player's own install and save folder through
+the browser's folder picker: **Chrome or Edge only**. The list and the editor work anywhere.
+
+How the numbers are made:
+
+- **Geometry** is the game's: `DA_<Car>_Suspension_Front/_Rear` hold every pivot and mount
+  point; `DA_<Car>` the mass, weight split, wheelbase, track and hub data. They hold no
+  property names: the layouts were read out of `acr.exe`'s own reflection tables
+  (`research/game-files/`). `js/game/` decodes them in the browser, Oodle included
+  (`vendor/ooz-wasm`, GPL-3.0).
+- **Toe** is the steering rod's length change: the Toe setting in metres. A positive value is
+  toe-out (the acr-setup-engineer skill's rule); the kinematics turn it into degrees.
+- **Ride height** is a model: the adjuster ring is the spring seat, the spring carries the corner's
+  sprung weight through the geometry's motion ratio, and the spring's free length is fixed by
+  assuming the car sits at its design position on its own default ring and spring. Changes follow
+  from the geometry; the absolute figure rests on that assumption.
+
+`setups-data/<slug>.json` (ranges, steps, options, the game's defaults) is written by
+`tools/build_setups_data.py`, on a machine with the game and an acr-setup-engineer checkout
+next to this one (only imported, never changed). To try the tab without the folder picker:
+`node tools/devserver.mjs`, then `http://localhost:8123/lancia-stratos/setups/?devpaks` (reads
+the local install and save over HTTP; never writes).
+
 ## Using a gearing page
 
 **Under the car's name**, two lines: gears per set, the number of gear sets and the rev limit;

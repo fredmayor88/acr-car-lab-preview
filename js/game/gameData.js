@@ -1,0 +1,168 @@
+// Everything the Setups tab needs from the player's own game install, for one car:
+// mass, wheelbase, track, the hub data, the suspension hardpoints, and for every tyre type the
+// tyre (width, radius, size code), rim and default disc; plus the size of every disc option.
+//
+// `source` abstracts the Paks folder: { names(): string[], file(name): Promise<Blob> }.
+// In the browser it wraps a FileSystemDirectoryHandle; in the tests, the local install.
+
+import { parseToc, readChunk } from './iostore.js';
+import { parsePackage } from './zen.js';
+import { Decoder, dataTableRows, decodeAsset, readHeader } from './unversioned.js';
+
+const MOUNT = '../../../acr/Content/';
+
+/** '/Game/Data/x/DA_Y.DA_Y' -> '../../../acr/Content/Data/x/DA_Y.uasset' */
+export const assetPath = soft => MOUNT + soft.replace(/^\/Game\//, '').replace(/\.[^/]*$/, '') + '.uasset';
+
+export class Paks {
+  constructor(source, decompress) {
+    this.source = source;
+    this.decompress = decompress;
+    this.index = null;
+  }
+
+  /** Parse every container's directory index once: path -> { toc, idx, ucas name }. */
+  async load() {
+    if (this.index) return;
+    this.index = new Map();
+    const names = (await this.source.names()).filter(n => n.endsWith('.utoc')).sort();
+    if (!names.length) throw new Error('No .utoc files: pick the Assetto Corsa Rally folder.');
+    for (const name of names) {
+      let toc;
+      try {
+        toc = parseToc(new Uint8Array(await (await this.source.file(name)).arrayBuffer()));
+      } catch {
+        continue; // a few containers use formats this reader does not know; none holds car data
+      }
+      const ucas = name.slice(0, -5) + '.ucas';
+      for (const [path, idx] of toc.files) if (!this.index.has(path)) this.index.set(path, { toc, idx, ucas });
+    }
+  }
+
+  has(path) { return this.index.has(path); }
+
+  find(suffix) {
+    for (const path of this.index.keys()) if (path.endsWith(suffix)) return path;
+    return null;
+  }
+
+  async package(path) {
+    const hit = this.index.get(path);
+    if (!hit) throw new Error(`Not in the game files: ${path}`);
+    const ucas = await this.source.file(hit.ucas);
+    return parsePackage(await readChunk(ucas, hit.toc.plan(hit.idx), this.decompress));
+  }
+}
+
+const TABLES = {
+  WheelsSets: ['DT_WheelsSets', 'DBWheelsSet'], Wheels: ['DT_Wheels', 'DBWheel'],
+  Tires: ['DT_Tires', 'DBTire'], Discs: ['DT_Discs', 'DBDisc'],
+};
+
+async function table(paks, schemas, key) {
+  const [file, struct] = TABLES[key];
+  const path = paks.find(`/Database/Main/Customization/${file}.uasset`)
+    ?? paks.find(`/${file}.uasset`);
+  if (!path) throw new Error(`Not in the game files: ${file}`);
+  return dataTableRows(await paks.package(path), schemas, struct);
+}
+
+/** TyreData of a tyre physics asset: the first struct inside TyreCompoundData. */
+function tyreData(pkg, schemas) {
+  const ex = pkg.exports[0];
+  let { o } = readHeader(pkg.dv, ex.offset); // the asset: Data (TyreCompoundData)
+  ({ o } = readHeader(pkg.dv, o)); // TyreCompoundData: Data (TyreData), ModelData, ThermalData
+  return new Decoder(pkg, schemas).struct('TyreData', o)[0];
+}
+
+/** '271x20' / '267x9dot5' in a disc id -> metres. */
+export function discSize(id) {
+  const m = /_(\d+(?:dot\d+)?)x(\d+(?:dot\d+)?)_/.exec(id || '');
+  const n = x => Number(x.replace('dot', '.')) / 1000;
+  return m ? { diameter: n(m[1]), thickness: n(m[2]) } : null;
+}
+
+/** '195/60R14' -> { width, radius } in metres (unloaded). */
+export function tyreSize(code) {
+  const m = /(\d+)\/(\d+)\s*R\s*(\d+)/.exec(code || '');
+  if (!m) return null;
+  const w = Number(m[1]) / 1000;
+  return { width: w, radius: (Number(m[3]) * 0.0254) / 2 + w * Number(m[2]) / 100 };
+}
+
+/**
+ * cfg = { car: asset path of DA_<Car>, suspensionFront, suspensionRear, wheelsSet: DT row,
+ *         discs: [disc ids to size] }
+ */
+export async function loadCar(paks, schemas, cfg) {
+  await paks.load();
+  const car = decodeAsset(await paks.package(MOUNT + cfg.car + '.uasset'), schemas, 'CarData');
+  const front = decodeAsset(await paks.package(MOUNT + cfg.suspensionFront + '.uasset'), schemas,
+    'CustomSuspension');
+  const rear = decodeAsset(await paks.package(MOUNT + cfg.suspensionRear + '.uasset'), schemas,
+    'CustomSuspension');
+
+  const [wheelsSets, wheels, tires, discs] = await Promise.all(
+    ['WheelsSets', 'Wheels', 'Tires', 'Discs'].map(k => table(paks, schemas, k)));
+
+  const tyreCache = new Map();
+  const tyre = async soft => {
+    if (!tyreCache.has(soft)) {
+      const d = tyreData(await paks.package(assetPath(soft)), schemas);
+      tyreCache.set(soft, { width: d.Width, radius: d.Radius, mass: d.Mass });
+    }
+    return tyreCache.get(soft);
+  };
+  const discCache = new Map();
+  const disc = async id => {
+    if (!discCache.has(id)) {
+      const row = discs[id];
+      if (!row) throw new Error(`Disc ${id} is not in DT_Discs`);
+      const d = decodeAsset(await paks.package(assetPath(row.PhysicsData)), schemas, 'BrakeDiscAsset').DiscData;
+      // a value equal to the class default is not stored; the part id spells the size: 271x20
+      const named = discSize(id);
+      discCache.set(id, { id, label: row.Name, diameter: d.Diameter ?? named?.diameter,
+        thickness: d.Thickness ?? named?.thickness, effRadius: d.EffRadius });
+    }
+    return discCache.get(id);
+  };
+
+  const compounds = {};
+  for (const [comp, set] of wheelsSets[cfg.wheelsSet].Wheels) {
+    const axles = {};
+    for (const axle of ['Front', 'Rear']) {
+      const w = wheels[set[axle].Row];
+      const t = tires[w.Tire.Row];
+      const phys = (t.PhysicsData || []).find(([k]) => k.Row === comp.Row) ?? t.PhysicsData?.[0];
+      const size = { ...await tyre(phys[1]) };
+      // a value equal to the class default is not stored: fall back to the size code
+      const coded = tyreSize(t.DimensionCode);
+      if (!size.width && coded) size.width = coded.width;
+      if (!size.radius && coded) size.radius = coded.radius;
+      const rimInch = Number(/R(\d+)/.exec(t.DimensionCode || '')?.[1]) || null;
+      axles[axle.toLowerCase()] = {
+        tyre: { ...size, code: t.DimensionCode, model: t.ModelName, rimDiameter: rimInch ? rimInch * 0.0254 : null },
+        disc: w.Disc?.Row ?? null,
+      };
+    }
+    compounds[comp.Row] = axles;
+  }
+  const discSizes = {};
+  for (const id of new Set([...(cfg.discs || []), ...Object.values(compounds).flatMap(c => [c.front.disc, c.rear.disc])])) {
+    if (id) discSizes[id] = await disc(id);
+  }
+
+  const s = car.Suspensions;
+  return {
+    name: car.ScreenName,
+    mass: car.MassKG,
+    wheelbase: s.Wheelbase,
+    frontWeight: s.CgLocation,
+    track: { front: s.TrackFront, rear: s.TrackRear },
+    baseY: { front: s.BaseYFront, rear: s.BaseYRear },
+    hub: { front: s.HubFront, rear: s.HubRear },
+    suspension: { front, rear },
+    compounds,
+    discs: discSizes,
+  };
+}
