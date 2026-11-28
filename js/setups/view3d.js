@@ -1,7 +1,7 @@
 // A rotatable wireframe of the car's running gear, drawn on a canvas. No library: every part
 // is a set of 3D line segments projected by a perspective camera that orbits the car.
 //
-// World: metres, ground at y = 0, x to the car's right, y up, z forward; origin under the
+// World: metres, ground at y = 0, x to the car's left, y up, z forward; origin under the
 // centre of gravity. Each corner is built from its solved kinematic state (kinematics.js) in
 // the suspension's own frame (x inboard), mirrored for the left side.
 
@@ -10,10 +10,10 @@ import { Corner } from './kinematics.js';
 const TAU = Math.PI * 2;
 const VIEWS = {
   three: { yaw: -0.75, pitch: 0.32 },
-  front: { yaw: Math.PI, pitch: 0.06 }, // yaw 0 looks at the car from behind
+  front: { yaw: 0, pitch: 0.06 }, // yaw 0: the camera ahead of the car, looking back at it
   side: { yaw: -Math.PI / 2, pitch: 0.04 },
   top: { yaw: Math.PI, pitch: Math.PI / 2 - 0.001 }, // front of the car at the top
-  rear: { yaw: 0, pitch: 0.06 },
+  rear: { yaw: Math.PI, pitch: 0.06 },
 };
 
 function rotY(a) { const c = Math.cos(a), s = Math.sin(a); return p => [c * p[0] + s * p[2], p[1], -s * p[0] + c * p[2]]; }

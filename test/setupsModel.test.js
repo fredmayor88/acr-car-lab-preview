@@ -87,3 +87,19 @@ test('the damper: slow below the knee speed, fast above it, in both directions',
   assert.equal(damperForce(-0.05, d), -300);
   assert.equal(damperForce(-0.3, d), -(6000 * 0.1 + 3000 * 0.2));
 });
+
+test('the 3D view: +x is the car\'s left, and the Front view looks at the front of the car', async () => {
+  globalThis.window ??= {};
+  const { View3D } = await import('../js/setups/view3d.js');
+  const v = Object.create(View3D.prototype);
+  v.pan = [0, 0, 0]; v.target = [0, 0.3, 0];
+  const P = p => v.project(p, 1000, 600);
+  // from behind (the Rear view), looking forward: the car's left is on the left of the screen
+  v.cam = { yaw: Math.PI, pitch: 0.06, dist: 4.3 };
+  assert.ok(P([0, 0.3, -0.9])[2] < P([0, 0.3, 1.3])[2], 'rear view: the rear is nearer');
+  assert.ok(P([0.7, 0.3, 0])[0] < 500, 'rear view: +x (left) on the left of the screen');
+  // the Front view: the front is nearer, and the car's left is on the right of the screen
+  v.cam = { yaw: 0, pitch: 0.06, dist: 4.3 };
+  assert.ok(P([0, 0.3, 1.3])[2] < P([0, 0.3, -0.9])[2], 'front view: the front is nearer');
+  assert.ok(P([0.7, 0.3, 0])[0] > 500, 'front view: +x (left) on the right of the screen');
+});

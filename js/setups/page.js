@@ -464,12 +464,13 @@ function renderReadout(snap, arb) {
   }
   const row = c => {
     const d = c.fromRest * 1000;
-    const name = `${c.w === 'front' ? 'Front' : 'Rear'} ${c.side > 0 ? 'right' : 'left'}`;
+    // +x is the car's left (z forward, y up, seen through this projection): side +1 is the left
+    const name = `${c.w === 'front' ? 'Front' : 'Rear'} ${c.side > 0 ? 'left' : 'right'}`;
     const travel = Math.abs(d) < 0.5 ? 'at rest' : `${Math.abs(d).toFixed(0)} mm ${d > 0 ? 'compressed' : 'extended'}`;
     return h('tr', {}, h('th', {}, name), h('td', {}, travel), h('td', {}, `${(c.force / 1000).toFixed(2)} kN`),
       h('td', {}, c.airborne ? h('span', { class: 'air' }, 'in the air') : `${(c.tyre / 1000).toFixed(2)} kN, ${(c.squash * 1000).toFixed(1)} mm`));
   };
-  const order = [['front', -1], ['front', 1], ['rear', -1], ['rear', 1]];
+  const order = [['front', 1], ['front', -1], ['rear', 1], ['rear', -1]]; // left before right
   const kn = f => `${(Math.abs(f) / 1000).toFixed(2)} kN`;
   box.replaceChildren(h('table', { class: 'simtable' },
     h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Suspension'), h('th', {}, 'Spring holds'), h('th', {}, 'Tyre: load, squash'))),
