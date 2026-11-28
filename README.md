@@ -21,18 +21,21 @@ factor is fitted, not read — see below.
   uprights, tyres at their real width and radius, rims, discs at their real size. Drag to turn,
   right-drag to move the view, scroll or pinch to zoom, double-click to reset; **Angles ×10**
   makes toe and camber visible.
-- **Push / pull:** press or lift the body by hand. Grab a dot over a wheel, or anywhere on the
-  dashed centre line between the axles, and drag: down presses, up lifts; the grabbed point
-  follows the hand on a stiff spring, and an arrow shows the force. Let go and the car settles on
-  the setup's springs, bump stops, dampers (slow, fast and the game's knee speeds) and anti-roll
-  bars, with the game's sprung mass and pitch and roll inertia. **Wheels welded** keeps the wheel
-  centres put; unticked, each wheel is its hub's mass on its tyre (the game's vertical stiffness,
-  deflated carcass plus a gain per psi of the setup's pressure, and its damping), so the car can
-  be lifted clear and dropped. The tyres squash in both modes (drawn flat where they meet the
-  ground), and the anti-roll bars are drawn schematically (the game gives their stiffness, not
-  their shape). Not modelled: tyre grip, body flex, large angles. The numbers in the top left
-  (each corner's travel from rest, the force through spring and stops, the tyre's load and
-  squash, the anti-roll bars) are always there; the help sits behind the **?** in the bottom left.
+- **Press and lift:** always on once the game files are read. Grab a dot over a wheel, or
+  anywhere on the dashed centre line between the axles, and drag: down presses, up lifts; the
+  grabbed point follows the hand on a stiff spring, and an arrow shows the force. Let go and the
+  car settles on the setup's springs, bump stops, dampers (slow, fast and the game's knee speeds)
+  and anti-roll bars, with the game's sprung mass and pitch and roll inertia. **Wheels welded**
+  keeps the wheels on the ground; unticked, each wheel is its hub's mass on its tyre (the game's
+  vertical stiffness, deflated carcass plus a gain per psi of the setup's pressure, and its
+  damping), so the car can be lifted clear and dropped. The tyres squash in both modes (drawn
+  flat where they meet the ground); the anti-roll bars are the bold white U across each axle,
+  drawn schematically (the game gives their stiffness, not their shape). Not modelled: tyre
+  grip, body flex, large angles. The numbers in the top left (each corner's travel from rest, the
+  force through spring and stops, the tyre's load and squash, the anti-roll bars) are always
+  there; the ride heights sit outboard of the tyres on the side facing the camera; the help is
+  behind the **?** in the bottom left. **Float on top** pins the 3D view to the top of the window
+  while the editor scrolls under it.
 - **Number fields:** a bar under each number shows where it sits in the allowed range, with a tick
   at the setup's own value. Drag left or right on the number to scrub the whole range (Shift for
   fine), or click or drag on the bar; a plain click selects the number for typing.

@@ -512,3 +512,9 @@ header:has(.tabs) .sub{margin-bottom:14px}
 .rangepos{position:absolute;bottom:0;width:2px;height:6px;margin-left:3px;background:var(--accent);transform:translateX(-1px)}
 .rangebase{position:absolute;bottom:1px;width:1px;height:4px;margin-left:4px;background:var(--muted-text)}
 body.scrubbing,body.scrubbing *{cursor:ew-resize !important;user-select:none}
+
+/* "Float on top": the 3D view pinned to the top of the window, the editor scrolling under it */
+.viewer.floating{position:sticky;top:0;z-index:5;background:var(--bg);padding-top:6px;
+  box-shadow:0 8px 14px -10px rgba(0,0,0,.45)}
+.viewer.floating .viewpanel{background:var(--bg)}
+.viewer.floating #view{height:min(44vh,400px)}

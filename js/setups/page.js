@@ -363,7 +363,7 @@ function anchored(id, fn) {
 
 // The body on its springs, dampers, bump stops and anti-roll bars, the wheels welded to the
 // ground (dynamics.js). Built for the setup on screen; rebuilt when it changes.
-const SIM = { on: false, sim: null, corners: null, frame: 0, last: 0, rebuild: 0, values: null };
+const SIM = { on: false, sim: null, corners: null, frame: 0, last: 0, values: null, pending: null, weld: true, changedAt: 0, dirty: false };
 
 function setupFor(w) {
   const A = cap(w), v = S.current.values;
@@ -387,39 +387,48 @@ function buildSim() {
   SIM.corners = Object.fromEntries(['front', 'rear'].map(w => [w,
     { 1: new Corner(S.axles[w].susp), [-1]: new Corner(S.axles[w].susp), rod: axles[w].rod }]));
   SIM.values = S.current.values;
+  SIM.built = simKey();
 }
 
-function togglePush() {
-  SIM.on = !SIM.on;
-  $('#pushbtn').setAttribute('aria-pressed', String(SIM.on));
-  view.mode = SIM.on ? 'push' : 'orbit';
-  $('#weldbox').hidden = !SIM.on;
-  $('#helpbtn').hidden = !SIM.on;
-  showHelp(SIM.on && localStorage.getItem('acr-car-lab-pushhelp') === 'shown'); // hidden until asked for
-  if (SIM.on) {
-    buildSim();
-    SIM.last = 0;
-    SIM.frame = requestAnimationFrame(simFrame);
-  } else {
-    cancelAnimationFrame(SIM.frame);
-    SIM.sim = null;
-    renderView();
-    renderReadout();
-  }
+/**
+ * The car on its suspension is always live once the game files are read: grab a dot or the
+ * centre line to move it. The loop idles while the car is at rest and nobody holds it, and the
+ * simulation is rebuilt for a changed setup only once the value stops changing (building it takes
+ * a moment); until then the 3D view shows the static solution.
+ */
+/** What the simulation was built for: the setup's values, the welding, the tyres fitted. */
+const simKey = () => ({ values: S.current.values, weld: $('#weld').checked, compound: S.compound });
+const simCurrent = () => SIM.sim && SIM.built && ['values', 'weld', 'compound'].every(k => SIM.built[k] === simKey()[k]);
+
+function startSim() {
+  if (SIM.on || !S.measures) return;
+  SIM.on = true;
+  view.mode = 'push';
+  showHelp(localStorage.getItem('acr-car-lab-pushhelp') === 'shown'); // hidden until asked for
+  SIM.last = 0;
+  SIM.frame = requestAnimationFrame(simFrame);
 }
 
 function simFrame(ts) {
   if (!SIM.on) return;
   SIM.frame = requestAnimationFrame(simFrame);
-  if (!SIM.sim || !S.measures) { view.draw(); return; }
-  if (SIM.values !== S.current.values && performance.now() - SIM.rebuild > 400) {
-    SIM.rebuild = performance.now();
-    const push = SIM.sim.push;
+  if (!S.measures) return;
+  const now = performance.now();
+  if (!SIM.sim || !simCurrent()) {
+    const key = simKey();
+    if (!SIM.pending || ['values', 'weld', 'compound'].some(k => SIM.pending[k] !== key[k])) {
+      SIM.pending = key; SIM.changedAt = now;
+    }
+    if (now - SIM.changedAt < 300) return; // still changing: the static view stands in
+    const push = SIM.sim?.push;
     buildSim();
     if (push) SIM.sim.grab(push.x, push.z);
+    SIM.dirty = true;
   }
   const dt = SIM.last ? Math.min(1 / 30, (ts - SIM.last) / 1000) : 1 / 60;
   SIM.last = ts;
+  if (SIM.sim.atRest() && !SIM.dirty) return; // nothing moves: nothing to draw
+  SIM.dirty = false;
   SIM.sim.advance(dt);
   const snap = SIM.sim.snapshot();
   const deg = r => r * 180 / Math.PI;
@@ -478,14 +487,23 @@ function renderReadout(snap, arb) {
   h('p', { class: 'arbline' }, `Anti-roll bars: front ${kn(arb.front)}, rear ${kn(arb.rear)}`));
 }
 
+/** Pin the 3D view to the top of the window while the page scrolls under it. */
+function setFloat(on) {
+  $('.viewer').classList.toggle('floating', on);
+  localStorage.setItem('acr-car-lab-float', on ? 'on' : 'off');
+  requestAnimationFrame(() => view?.draw());
+}
+
 function showHelp(on) {
   const help = $('#simhelp');
   help.hidden = !on;
   $('#helpbtn').setAttribute('aria-expanded', String(on));
   help.replaceChildren(
+    h('p', {}, 'Drag to turn the view, right-drag to move it, scroll to zoom, double-click to reset.'),
     h('p', {}, 'Grab a dot over a wheel, or anywhere on the dashed centre line, and drag to move the suspension.'),
-    h('p', {}, 'Anti-roll bars: the force each bar puts on its wheels when the left and right sides travel differently. '
-      + 'It pushes up the side that is more compressed and pulls down the other side by the same amount. '
+    h('p', {}, 'The bold white U across each axle is its anti-roll bar (drawn to show it; the game gives its stiffness, not its shape). '
+      + 'Its number in the top left is the force it puts on its wheels when the left and right sides travel differently: '
+      + 'it pushes up the side that is more compressed and pulls down the other side by the same amount. '
       + '0 kN when both sides move together.'));
 }
 
@@ -513,17 +531,19 @@ function layout() {
                 h('label', { class: 'exag' }, h('input', { type: 'checkbox', id: 'exag', onchange: e => { view.exaggerate = e.target.checked ? 10 : 1; view.draw(); } }), 'Angles ×10')),
               h('div', { class: 'viewrow' },
                 h('label', { class: 'exag weld', id: 'weldbox', hidden: true },
-                  h('input', { type: 'checkbox', id: 'weld', checked: true, onchange: () => { if (SIM.on) buildSim(); } }), 'Wheels welded'),
-                h('button', { type: 'button', id: 'pushbtn', class: 'pushbtn', 'aria-pressed': 'false', onclick: togglePush,
-                  title: 'Press or lift the body by hand and watch the suspension work' }, 'Push / pull'))),
+                  h('input', { type: 'checkbox', id: 'weld', checked: true }), 'Wheels welded'),
+                h('label', { class: 'exag' },
+                  h('input', { type: 'checkbox', id: 'float', checked: localStorage.getItem('acr-car-lab-float') === 'on',
+                    onchange: e => setFloat(e.target.checked) }), 'Float on top'))),
             h('div', { class: 'viewempty', id: 'viewempty' }),
             h('div', { class: 'readout', id: 'readout', hidden: true }),
             h('div', { class: 'simhelp', id: 'simhelp', hidden: true }),
             h('button', { type: 'button', class: 'helpbtn', id: 'helpbtn', hidden: true, 'aria-expanded': 'false',
-              'aria-controls': 'simhelp', 'aria-label': 'How push and pull works', onclick: toggleHelp }, '?'))),
+              'aria-controls': 'simhelp', 'aria-label': 'How the 3D view works', onclick: toggleHelp }, '?'))),
         h('section', { class: 'measures', id: 'measures' }),
         h('section', { class: 'editor', id: 'editor' }),
         h('section', { class: 'savebox', id: 'savebox' }))));
+  setFloat(localStorage.getItem('acr-car-lab-float') === 'on');
   const listOpen = localStorage.getItem('acr-car-lab-setlist') !== 'closed';
   $('#grid').classList.toggle('collapsed', !listOpen);
   view = new View3D($('#view'));
@@ -540,7 +560,12 @@ function renderAll() {
   if (!S.data) return;
   compute();
   renderStatus(); renderList(); renderMeasures(); renderEditor(); renderSave(); renderView();
-  if (!SIM.on) renderReadout();
+  if (!simCurrent()) renderReadout();
+  if (S.measures) {
+    $('#weldbox').hidden = false;
+    $('#helpbtn').hidden = false;
+    startSim();
+  }
 }
 
 function renderStatus() {
@@ -838,7 +863,7 @@ function setLive(p, v) {
     compute();
     renderMeasures();
     renderView();
-    if (!SIM.on) renderReadout();
+    renderReadout();
     const hint = row.querySelector('.phint');
     if (hint) hint.textContent = hintFor(p);
   }));
@@ -908,7 +933,8 @@ function renderSave() {
 
 function renderView() {
   const empty = $('#viewempty');
-  if (SIM.on && S.measures) { empty.hidden = true; return; } // the animation draws
+  // the live simulation draws, unless the setup just changed and it is not rebuilt yet
+  if (simCurrent() && S.measures) { empty.hidden = true; return; }
   if (!S.measures) {
     view.set(null);
     empty.hidden = false;

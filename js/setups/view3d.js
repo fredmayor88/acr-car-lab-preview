@@ -158,7 +158,7 @@ export class View3D {
     const css = getComputedStyle(c);
     const col = name => css.getPropertyValue(name).trim();
     const colours = { grid: col('--line'), chassis: col('--muted'), link: col('--data'), stop: col('--fg-strong'), arb: col('--fg-strong'),
-      tyre: col('--fg'), disc: col('--warn'), spring: col('--accent'), text: col('--muted-text'),
+      tyre: col('--fg'), disc: col('--warn'), spring: col('--accent'), text: col('--muted-text'), pill: col('--bg'),
       mark: col('--accent-text') };
     if (!this.scene) return;
     const segs = buildScene(this.scene, this.exaggerate);
@@ -179,21 +179,24 @@ export class View3D {
       ctx.stroke();
     }
     ctx.setLineDash([]);
-    ctx.font = '11px "SF Mono",Menlo,Consolas,monospace';
-    ctx.fillStyle = colours.mark;
+    // ride heights: for each axle, the label on the side nearer the camera, on a solid pill
+    ctx.font = '600 12px "SF Mono",Menlo,Consolas,monospace';
+    const near = new Map();
     for (const lab of labels(this.scene)) {
       const p = this.project(lab.at, W, H);
-      if (p) ctx.fillText(lab.text, p[0] + 6, p[1] - 4);
+      if (p && (!near.has(lab.axle) || p[2] < near.get(lab.axle).p[2])) near.set(lab.axle, { lab, p });
     }
-    // the parts' own labels (the anti-roll bars), in their colour, centred under the part
-    ctx.textAlign = 'center';
-    for (const lab of segs.labels || []) {
-      const p = this.project(lab.at, W, H);
-      if (!p) continue;
-      ctx.fillStyle = colours[lab.kind];
-      ctx.fillText(lab.text, p[0], p[1] + 15);
+    for (const { lab, p } of near.values()) {
+      const w = ctx.measureText(lab.text).width + 10;
+      ctx.fillStyle = colours.pill;
+      ctx.strokeStyle = colours.mark;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(p[0] + 5, p[1] - 10, w, 19, 4);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = colours.mark;
+      ctx.fillText(lab.text, p[0] + 10, p[1] + 4);
     }
-    ctx.textAlign = 'left';
     if (this.mode === 'push') this.drawHandles(ctx, W, H, colours);
   }
 
@@ -391,17 +394,16 @@ export function buildScene(scene, k = 1) {
         segs.push({ a: end, b: tip, kind: 'arb', width: 2.2 }, { a: tip, b: ball, kind: 'arb', width: 1.4 });
         arbEnds[which].push(end);
       }
-      // ride-height marker: ground to the body datum under the wheel centre
-      const datum = [side * (half - 0.25), yc + car.baseY[which], z0];
-      segs.push({ a: [datum[0], 0, z0], b: datum, kind: 'mark', width: 1, dash: [3, 3] });
+      // ride-height marker, outboard of the tyre: ground to the body's reference height, and a
+      // short tick in towards the body at the top
+      const xo = side * (half + ax.tyre.width / 2 + RH_OUT);
+      const yRef = yc + car.baseY[which];
+      segs.push({ a: [xo, 0, z0], b: [xo, yRef, z0], kind: 'mark', width: 1.2, dash: [3, 3] },
+        { a: [xo, yRef, z0], b: [xo - side * 0.06, yRef, z0], kind: 'mark', width: 1.2 });
     }
   }
-  segs.labels = [];
   for (const which of ['front', 'rear']) {
-    if (arbEnds[which].length !== 2) continue;
-    const [a, b] = arbEnds[which];
-    segs.push({ a, b, kind: 'arb', width: 3.4 });
-    segs.labels.push({ at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2], text: `${which === 'front' ? 'Front' : 'Rear'} ARB`, kind: 'arb' });
+    if (arbEnds[which].length === 2) segs.push({ a: arbEnds[which][0], b: arbEnds[which][1], kind: 'arb', width: 3.4 });
   }
   // chassis: join the car-side points across the car and along each side
   for (const which of ['front', 'rear']) {
@@ -499,6 +501,9 @@ function helix(a, b, r, turns) {
     { a: pts[pts.length - 1], b, kind: 'spring', width: 1.2 }];
 }
 
+const RH_OUT = 0.1; // the ride-height marker's distance outboard of the tyre
+
+/** Ride-height labels: per axle, one on each side, beside the marker outboard of the tyre. */
 function labels(scene) {
   const L = layout(scene);
   const out = [];
@@ -506,8 +511,11 @@ function labels(scene) {
     const z0 = which === 'front' ? L.zf : L.zr;
     const half = scene.car.track[which] / 2;
     const ax = scene.axles[which];
-    const y = (ax.heights?.[1] ?? L.bodyY(z0)) + scene.car.baseY[which];
-    out.push({ at: [half - 0.25, y / 2, z0], text: `${Math.round(y * 1000)} mm` });
+    for (const side of [1, -1]) {
+      const y = (ax.heights?.[side] ?? L.bodyY(z0)) + scene.car.baseY[which];
+      out.push({ axle: which, side, at: [side * (half + ax.tyre.width / 2 + RH_OUT), y / 2, z0],
+        text: `${Math.round(y * 1000)} mm` });
+    }
   }
   return out;
 }
