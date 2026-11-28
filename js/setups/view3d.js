@@ -28,6 +28,11 @@ export class View3D {
     this.exaggerate = 1;
     this.onChange = onChange;
     this.pointers = new Map();
+    // push mode: grab a lift point and drag it down (press) or up (lift)
+    this.mode = 'orbit';
+    this.onGrab = null; this.onPull = null; this.onRelease = null;
+    this.grab = null;
+    this.handForce = 0; // the hand's force on the body (N, up), from the simulation
     canvas.addEventListener('pointerdown', e => this.down(e));
     canvas.addEventListener('pointermove', e => this.move(e));
     for (const t of ['pointerup', 'pointercancel', 'pointerleave']) canvas.addEventListener(t, e => this.up(e));
@@ -39,12 +44,36 @@ export class View3D {
   setView(name) { Object.assign(this.cam, VIEWS[name]); this.cam.dist = name === 'top' ? 5.4 : 4.3; this.draw(); }
   zoom(f) { this.cam.dist = Math.max(1.4, Math.min(14, this.cam.dist * f)); this.draw(); }
 
-  down(e) { this.canvas.setPointerCapture(e.pointerId); this.pointers.set(e.pointerId, [e.clientX, e.clientY]); }
-  up(e) { this.pointers.delete(e.pointerId); }
+  down(e) {
+    this.canvas.setPointerCapture(e.pointerId);
+    this.pointers.set(e.pointerId, [e.clientX, e.clientY]);
+    if (this.mode === 'push' && this.pointers.size === 1) {
+      const r = this.canvas.getBoundingClientRect();
+      const h = this.nearestHandle(e.clientX - r.left, e.clientY - r.top);
+      if (h) {
+        // metres per pixel at the grabbed point, straight up: how far a drag lifts it
+        const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
+        const a = this.project(h.at, W, H), b = this.project([h.at[0], h.at[1] + 0.1, h.at[2]], W, H);
+        const ppm = a && b ? Math.max(40, Math.hypot(a[0] - b[0], a[1] - b[1]) / 0.1) : 300;
+        this.grab = { x: h.x, z: h.z, y0: e.clientY, ppm, id: e.pointerId };
+        this.onGrab?.(h.x, h.z);
+      }
+    }
+  }
+  up(e) {
+    this.pointers.delete(e.pointerId);
+    if (this.grab && this.grab.id === e.pointerId) { this.grab = null; this.onRelease?.(); this.draw(); }
+  }
   move(e) {
     const prev = this.pointers.get(e.pointerId);
     if (!prev) return;
     const cur = [e.clientX, e.clientY];
+    if (this.grab && this.grab.id === e.pointerId) {
+      // down the screen presses, up lifts: the point is pulled towards where the hand is
+      this.onPull?.(-(cur[1] - this.grab.y0) / this.grab.ppm);
+      this.pointers.set(e.pointerId, cur);
+      return;
+    }
     if (this.pointers.size === 2) {
       const [a, b] = [...this.pointers.values()];
       const other = a === prev ? b : a;
@@ -122,8 +151,93 @@ export class View3D {
       const p = this.project(lab.at, W, H);
       if (p) ctx.fillText(lab.text, p[0] + 6, p[1] - 4);
     }
+    if (this.mode === 'push') this.drawHandles(ctx, W, H, colours);
+  }
+
+  /** Where the body is at (x, z), lift-point height: the body's top over its axles. */
+  liftPoint(x, z) {
+    const L = layout(this.scene);
+    const b = this.scene.body || { y: 0, p: 0, r: 0 };
+    return [x, L.bodyY(z) + b.y + b.p * z + b.r * x + LIFT_HEIGHT, z];
+  }
+
+  /**
+   * Lift points: one over each wheel, and the centre line of the car from the front axle to the
+   * rear, which can be taken anywhere along its length.
+   */
+  handles() {
+    if (!this.scene) return { wheels: [], line: null };
+    const L = layout(this.scene);
+    const wheels = [];
+    for (const [w, z] of [['front', L.zf], ['rear', L.zr]]) {
+      const half = this.scene.car.track[w] / 2;
+      for (const x of [-half, half]) wheels.push({ x, z, at: this.liftPoint(x, z) });
+    }
+    return { wheels, line: [this.liftPoint(0, L.zf), this.liftPoint(0, L.zr)], zf: L.zf, zr: L.zr };
+  }
+
+  nearestHandle(px, py) {
+    const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
+    const { wheels, line, zf, zr } = this.handles();
+    let best = null, bd = 26;
+    for (const h of wheels) {
+      const p = this.project(h.at, W, H);
+      if (!p) continue;
+      const d = Math.hypot(p[0] - px, p[1] - py);
+      if (d < bd) { bd = d; best = h; }
+    }
+    if (best || !line) return best;
+    // the centre line: the nearest point of the projected segment, within reach
+    const a = this.project(line[0], W, H), b = this.project(line[1], W, H);
+    if (!a || !b) return null;
+    const dx = b[0] - a[0], dy = b[1] - a[1];
+    const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+    if (Math.hypot(a[0] + t * dx - px, a[1] + t * dy - py) > 16) return null;
+    const z = zf + (zr - zf) * t;
+    return { x: 0, z, at: this.liftPoint(0, z) };
+  }
+
+  drawHandles(ctx, W, H, colours) {
+    const { wheels, line } = this.handles();
+    if (line) {
+      const a = this.project(line[0], W, H), b = this.project(line[1], W, H);
+      if (a && b) {
+        ctx.save();
+        ctx.setLineDash([7, 6]); ctx.lineWidth = 2; ctx.strokeStyle = colours.spring; ctx.globalAlpha = 0.85;
+        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+        ctx.restore();
+      }
+    }
+    for (const h of wheels) {
+      const p = this.project(h.at, W, H);
+      if (!p) continue;
+      ctx.beginPath(); ctx.arc(p[0], p[1], 6, 0, TAU);
+      ctx.fillStyle = colours.spring; ctx.globalAlpha = 0.85; ctx.fill(); ctx.globalAlpha = 1;
+    }
+    if (!this.grab) return;
+    const at = this.liftPoint(this.grab.x, this.grab.z);
+    const p = this.project(at, W, H);
+    if (!p) return;
+    ctx.beginPath(); ctx.arc(p[0], p[1], 7, 0, TAU); ctx.fillStyle = colours.mark; ctx.fill();
+    const F = this.handForce;
+    if (Math.abs(F) < 5) return;
+    // the hand's force as an arrow, 0.3 m per thousand newtons, the way it pushes the body
+    const lenM = Math.max(-0.7, Math.min(0.7, F / 1000 * 0.3));
+    const tip = this.project([at[0], at[1] + lenM, at[2]], W, H);
+    if (!tip) return;
+    ctx.strokeStyle = colours.mark; ctx.lineWidth = 2.5;
+    ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(tip[0], tip[1]); ctx.stroke();
+    const ang = Math.atan2(tip[1] - p[1], tip[0] - p[0]);
+    ctx.beginPath(); ctx.moveTo(tip[0], tip[1]);
+    ctx.lineTo(tip[0] - 10 * Math.cos(ang - 0.4), tip[1] - 10 * Math.sin(ang - 0.4));
+    ctx.lineTo(tip[0] - 10 * Math.cos(ang + 0.4), tip[1] - 10 * Math.sin(ang + 0.4));
+    ctx.closePath(); ctx.fillStyle = colours.mark; ctx.fill();
+    ctx.font = '12px "SF Mono",Menlo,Consolas,monospace';
+    ctx.fillText(`${F < 0 ? 'press' : 'lift'} ${Math.round(Math.abs(F))} N (${Math.round(Math.abs(F) / 9.81)} kg)`, p[0] + 12, p[1] - 10);
   }
 }
+
+const LIFT_HEIGHT = 0.36; // above the body's reference: about the tops of the wheels
 
 const circle = (centre, u, v, r, n = 28) => {
   const pts = [];
@@ -158,13 +272,13 @@ export function buildScene(scene, k = 1) {
     const ax = axles[which];
     const z0 = which === 'front' ? L.zf : L.zr;
     const half = car.track[which] / 2;
-    const st = ax.m.state;
     for (const side of [1, -1]) {
-      // suspension frame -> world. Body-fixed points ride on the body's frame height.
-      const W = p => {
-        const z = z0 + p[2];
-        return [side * (half - p[0]), L.bodyY(z) + p[1], z];
-      };
+      // the corner's own state when the body is being pushed, else the axle's static one
+      const st = ax.states?.[side] ?? ax.m.state;
+      // suspension frame -> world: the frame's origin is the design wheel centre, at the corner's
+      // body height (tyre radius less the travel, so the wheel stays on the ground)
+      const yc = ax.heights?.[side] ?? L.bodyY(z0);
+      const W = p => [side * (half - p[0]), yc + p[1], z0 + p[2]];
       const at = (body, p) => W(Corner.at(st, body, p));
       const susp = ax.axle.susp;
       // links
@@ -198,8 +312,9 @@ export function buildScene(scene, k = 1) {
         if ((j.Body_2 || 'hub') === 'hub' && j.Type !== 2) segs.push({ a: centre, b: at('hub', j.Attachment_Outside), kind: 'chassis', width: 1.2 });
       }
       // wheel frame: spin axis and the wheel plane, from toe and camber (exaggerated by k)
-      const toeOut = (ax.m.toeOut + ax.toeStatic) * Math.PI / 180 * k;
-      const camber = ax.m.camber * Math.PI / 180 * k;
+      const ang = ax.angles?.[side] ?? { toeOut: ax.m.toeOut, camber: ax.m.camber };
+      const toeOut = ang.toeOut * Math.PI / 180 * k;
+      const camber = ang.camber * Math.PI / 180 * k;
       // in the suspension frame: axis points inboard (+x); toe-out turns the front outboard
       let axis = [1, 0, 0], fwd = [0, 0, 1], up = [0, 1, 0];
       // toe-out turns the front of the wheel outboard: towards -x in this frame
@@ -219,7 +334,7 @@ export function buildScene(scene, k = 1) {
         for (const d of [dz, dz + ax.disc.thickness]) segs.push(...polyline(circle(off(centre, d), F, U, ax.disc.diameter / 2, 24), 'disc', 1.6));
       }
       // ride-height marker: ground to the body datum under the wheel centre
-      const datum = [side * (half - 0.25), L.bodyY(z0) + car.baseY[which], z0];
+      const datum = [side * (half - 0.25), yc + car.baseY[which], z0];
       segs.push({ a: [datum[0], 0, z0], b: datum, kind: 'mark', width: 1, dash: [3, 3] });
     }
   }
@@ -310,8 +425,9 @@ function labels(scene) {
   for (const which of ['front', 'rear']) {
     const z0 = which === 'front' ? L.zf : L.zr;
     const half = scene.car.track[which] / 2;
-    const y = L.bodyY(z0) + scene.car.baseY[which];
-    out.push({ at: [half - 0.25, y / 2, z0], text: `${Math.round(scene.axles[which].m.rideHeight * 1000)} mm` });
+    const ax = scene.axles[which];
+    const y = (ax.heights?.[1] ?? L.bodyY(z0)) + scene.car.baseY[which];
+    out.push({ at: [half - 0.25, y / 2, z0], text: `${Math.round(y * 1000)} mm` });
   }
   return out;
 }

@@ -20,6 +20,14 @@ factor is fitted, not read — see below.
 - **3D:** the running gear as a wireframe that moves with the setup: suspension links, springs,
   uprights, tyres at their real width and radius, rims, discs at their real size. Drag to turn,
   scroll or pinch to zoom, double-click to reset; **Angles ×10** makes toe and camber visible.
+- **Push / pull:** press or lift the body by hand. Grab a dot over a wheel, or anywhere on the
+  dashed centre line between the axles, and drag: down presses, up lifts; the grabbed point
+  follows the hand on a stiff spring, and an arrow shows the force. Let go and the car settles on
+  the setup's springs, bump stops, dampers (slow, fast and the game's knee speeds) and anti-roll
+  bars, with the game's sprung mass and pitch and roll inertia. **Wheels welded** keeps the wheel
+  centres put; unticked, each wheel is its hub's mass on its tyre (the game's vertical stiffness,
+  deflated carcass plus a gain per psi of the setup's pressure, and its damping), so the car can
+  be lifted clear and dropped. Not modelled: tyre grip, body flex, large angles.
 - **Measurements:** ride height (estimated), change from the car's default, rake, motion ratio,
   wheel rate, ride frequency, camber and toe at ride height, tyre and disc sizes.
 - **Editor:** every setup value, by − / + (Shift: ten steps), arrow keys, or typing. Values are

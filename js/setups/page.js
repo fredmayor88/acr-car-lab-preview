@@ -11,7 +11,9 @@ import '../theme.js';
 import { onThemeChange } from '../theme.js';
 import { Paks, loadCar } from '../game/gameData.js';
 import { Axle } from './derived.js';
-import { View3D } from './view3d.js';
+import { View3D, layout as viewLayout } from './view3d.js';
+import { AxleSim, BodySim } from './dynamics.js';
+import { Corner } from './kinematics.js';
 import { changed, check, decimals, format, isNumeric, options, parse, problems, settle, step } from './model.js';
 import { addSetup, listSetups, parseSave, serializeSave, valuesFromSave } from './savefile.js';
 import * as F from './folders.js';
@@ -56,7 +58,7 @@ const signed = (x, d = 0) => {
 const PAKS_PATH = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Assetto Corsa Rally\\acr\\Content\\Paks';
 const SAVES_PATH = '%LOCALAPPDATA%\\acr\\Saved\\SaveGames';
 // bump the version whenever loadCar returns more: a cache from before lacks it
-const CACHE = `car:${slug}:v2`;
+const CACHE = `car:${slug}:v4`;
 
 async function boot() {
   const [data, schemas] = await Promise.all([
@@ -331,6 +333,109 @@ function setValue(id, v) {
   renderAll();
 }
 
+// ------------------------------------------------------------------ press and lift
+
+// The body on its springs, dampers, bump stops and anti-roll bars, the wheels welded to the
+// ground (dynamics.js). Built for the setup on screen; rebuilt when it changes.
+const SIM = { on: false, sim: null, corners: null, frame: 0, last: 0, rebuild: 0, values: null };
+
+function setupFor(w) {
+  const A = cap(w), v = S.current.values;
+  return {
+    ring: v[`Suspensions.${A}.AdjusterRing`], k: v[`Suspensions.${A}.SpringStiffness`], toe: v[`Wheels.${A}.Toe`] ?? 0,
+    slowBump: v[`Dampers.${A}.SlowBump`], slowRebound: v[`Dampers.${A}.SlowRebound`],
+    fastBump: v[`Dampers.${A}.FastBump`], fastRebound: v[`Dampers.${A}.FastRebound`],
+    arb: v[`Axles.${A}.ARBStiffness`] ?? 0,
+  };
+}
+
+function buildSim() {
+  if (!S.measures) return;
+  const axles = {};
+  for (const w of ['front', 'rear']) axles[w] = new AxleSim(S.axles[w], setupFor(w), S.measures[w].m.travel);
+  const L = viewLayout({ car: S.game, axles: S.measures });
+  const comp = S.game.compounds[S.compound] ?? Object.values(S.game.compounds)[0];
+  const tyres = Object.fromEntries(['front', 'rear'].map(w => {
+    const t = comp[w].tyre;
+    const psi = S.current.values[`Wheels.${cap(w)}.TyrePressure`] ?? t.pressureIdeal ?? 25;
+    return [w, { stiffness: (t.stiffnessDeflated || 40000) + (t.stiffnessPerPsi || 0) * psi, damping: t.damping || 450 }];
+  }));
+  SIM.sim = new BodySim(S.game, axles, { zf: L.zf, zr: L.zr }, { welded: $('#weld').checked, tyres });
+  SIM.corners = Object.fromEntries(['front', 'rear'].map(w => [w,
+    { 1: new Corner(S.axles[w].susp), [-1]: new Corner(S.axles[w].susp), rod: axles[w].rod }]));
+  SIM.values = S.current.values;
+}
+
+function togglePush() {
+  SIM.on = !SIM.on;
+  $('#pushbtn').setAttribute('aria-pressed', String(SIM.on));
+  view.mode = SIM.on ? 'push' : 'orbit';
+  $('#simbox').hidden = !SIM.on;
+  $('#weldbox').hidden = !SIM.on;
+  if (SIM.on) {
+    buildSim();
+    SIM.last = 0;
+    SIM.frame = requestAnimationFrame(simFrame);
+  } else {
+    cancelAnimationFrame(SIM.frame);
+    SIM.sim = null;
+    renderView();
+  }
+}
+
+function simFrame(ts) {
+  if (!SIM.on) return;
+  SIM.frame = requestAnimationFrame(simFrame);
+  if (!SIM.sim || !S.measures) { view.draw(); return; }
+  if (SIM.values !== S.current.values && performance.now() - SIM.rebuild > 400) {
+    SIM.rebuild = performance.now();
+    const push = SIM.sim.push;
+    buildSim();
+    if (push) SIM.sim.grab(push.x, push.z);
+  }
+  const dt = SIM.last ? Math.min(1 / 30, (ts - SIM.last) / 1000) : 1 / 60;
+  SIM.last = ts;
+  SIM.sim.advance(dt);
+  const snap = SIM.sim.snapshot();
+  const deg = r => r * 180 / Math.PI;
+  const axles = {};
+  for (const w of ['front', 'rear']) {
+    const M = S.measures[w], ax = S.axles[w];
+    const states = {}, heights = {}, angles = {};
+    for (const c of snap.filter(x => x.w === w)) {
+      const st = SIM.corners[w][c.side].solve(c.travel, SIM.corners[w].rod);
+      states[c.side] = st;
+      heights[c.side] = M.tyre.radius + c.wheel - c.travel; // body frame: wheel centre less travel
+      angles[c.side] = {
+        toeOut: -deg(st.toeIn - ax.design.toeIn),
+        camber: (S.current.values[`Wheels.${cap(w)}.Camber`] ?? 0) + deg(st.camber - ax.design.camber),
+      };
+    }
+    axles[w] = { axle: ax, m: M.m, tyre: M.tyre, disc: M.disc, states, heights, angles };
+  }
+  const s = SIM.sim.s;
+  view.handForce = SIM.sim.grabForce();
+  view.set({ car: S.game, axles, body: { y: s.y, p: s.p, r: s.r } });
+  const row = c => {
+    const base = S.measures[c.w].m.travel;
+    const d = (c.travel - base) * 1000; // compression +
+    const name = `${c.w === 'front' ? 'Front' : 'Rear'} ${c.side > 0 ? 'right' : 'left'}`;
+    const susp = Math.abs(d) < 0.05 ? 'at rest' : `${Math.abs(d).toFixed(1)} mm ${d > 0 ? 'in' : 'out'}`;
+    return h('tr', {}, h('th', {}, name), h('td', {}, susp),
+      h('td', {}, `${(c.force / 1000).toFixed(2)} kN`),
+      SIM.sim.welded ? null : h('td', {}, c.airborne ? h('span', { class: 'air' }, 'in the air') : `${(c.tyre / 1000).toFixed(2)} kN`));
+  };
+  const order = [['front', -1], ['front', 1], ['rear', -1], ['rear', 1]];
+  $('#simbox').replaceChildren(
+    h('p', { class: 'simhint' }, SIM.sim.welded
+      ? "Grab a dot over a wheel, or anywhere on the dashed centre line, and drag down to press or up to lift. Let go and it settles on this setup's springs and dampers. The wheels are welded to the ground."
+      : "Grab a dot over a wheel, or anywhere on the dashed centre line, and drag. The wheels sit on their tyres and can leave the ground: lift the car clear and let go to drop it."),
+    h('table', { class: 'simtable' },
+      h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Suspension'), h('th', {}, 'Holds'),
+        SIM.sim.welded ? null : h('th', {}, 'Tyre'))),
+      h('tbody', {}, ...order.map(([w, side]) => row(snap.find(c => c.w === w && c.side === side))))));
+}
+
 // ------------------------------------------------------------------ rendering
 
 function layout() {
@@ -343,16 +448,28 @@ function layout() {
           h('div', { class: 'panel viewpanel' },
             h('canvas', { id: 'view', 'aria-label': 'The running gear in 3D. Drag to turn, scroll or pinch to zoom, double-click to reset.' }),
             h('div', { class: 'viewctl' },
-              ...['three', 'front', 'side', 'top'].map(v => h('button', { type: 'button', onclick: () => view.setView(v) },
-                { three: '3D', front: 'Front', side: 'Side', top: 'Top' }[v])),
-              h('label', { class: 'exag' }, h('input', { type: 'checkbox', id: 'exag', onchange: e => { view.exaggerate = e.target.checked ? 10 : 1; view.draw(); } }), 'Angles ×10')),
-            h('div', { class: 'viewempty', id: 'viewempty' }))),
+              h('div', { class: 'viewrow' },
+                ...['three', 'front', 'side', 'top'].map(v => h('button', { type: 'button', onclick: () => view.setView(v) },
+                  { three: '3D', front: 'Front', side: 'Side', top: 'Top' }[v])),
+                h('label', { class: 'exag' }, h('input', { type: 'checkbox', id: 'exag', onchange: e => { view.exaggerate = e.target.checked ? 10 : 1; view.draw(); } }), 'Angles ×10')),
+              h('div', { class: 'viewrow' },
+                h('label', { class: 'exag weld', id: 'weldbox', hidden: true },
+                  h('input', { type: 'checkbox', id: 'weld', checked: true, onchange: () => { if (SIM.on) buildSim(); } }), 'Wheels welded'),
+                h('button', { type: 'button', id: 'pushbtn', class: 'pushbtn', 'aria-pressed': 'false', onclick: togglePush,
+                  title: 'Press or lift the body by hand and watch the suspension work' }, 'Push / pull'))),
+            h('div', { class: 'viewempty', id: 'viewempty' }),
+            h('div', { class: 'simbox', id: 'simbox', hidden: true }))),
         h('section', { class: 'measures', id: 'measures' }),
         h('section', { class: 'editor', id: 'editor' }),
         h('section', { class: 'savebox', id: 'savebox' }))));
   const listOpen = localStorage.getItem('acr-car-lab-setlist') !== 'closed';
   $('#grid').classList.toggle('collapsed', !listOpen);
   view = new View3D($('#view'));
+  view.onGrab = (x, z) => SIM.sim?.grab(x, z);
+  // the hand reaches 50 cm up and 30 cm down: enough to lift the car clear, and it stays in view
+  view.onPull = lift => SIM.sim?.pull(Math.max(-0.3, Math.min(0.5, lift)));
+  view.onRelease = () => SIM.sim?.release();
+  if (DEV) window.__setupsView = view; // local testing only: lets a script find the handles
   onThemeChange(() => view.draw());
 }
 let view;
@@ -631,6 +748,7 @@ function renderSave() {
 
 function renderView() {
   const empty = $('#viewempty');
+  if (SIM.on && S.measures) { empty.hidden = true; return; } // the animation draws
   if (!S.measures) {
     view.set(null);
     empty.hidden = false;

@@ -7,7 +7,7 @@
 
 import { parseToc, readChunk } from './iostore.js';
 import { importedPackage, parsePackage } from './zen.js';
-import { Decoder, dataTableRows, decodeAsset, readHeader } from './unversioned.js';
+import { dataTableRows, decodeAsset } from './unversioned.js';
 
 const MOUNT = '../../../acr/Content/';
 
@@ -67,12 +67,10 @@ async function table(paks, schemas, key) {
   return dataTableRows(await paks.package(path), schemas, struct);
 }
 
-/** TyreData of a tyre physics asset: the first struct inside TyreCompoundData. */
+/** A tyre physics asset: its TyreData, and the pressure data from its tyre model. */
 function tyreData(pkg, schemas) {
-  const ex = pkg.exports[0];
-  let { o } = readHeader(pkg.dv, ex.offset); // the asset: Data (TyreCompoundData)
-  ({ o } = readHeader(pkg.dv, o)); // TyreCompoundData: Data (TyreData), ModelData, ThermalData
-  return new Decoder(pkg, schemas).struct('TyreData', o)[0];
+  const c = decodeAsset(pkg, schemas, 'TyreCompoundAsset').Data;
+  return { ...c.Data, pressure: c.ModelData?.PressureData ?? {} };
 }
 
 /** '271x20' / '267x9dot5' in a disc id -> metres. */
@@ -121,7 +119,10 @@ export async function loadCar(paks, schemas, cfg) {
   const tyre = async soft => {
     if (!tyreCache.has(soft)) {
       const d = tyreData(await paks.package(assetPath(soft)), schemas);
-      tyreCache.set(soft, { width: d.Width, radius: d.Radius, mass: d.Mass });
+      // vertical stiffness: the deflated carcass plus a gain per psi of pressure; its own damping
+      tyreCache.set(soft, { width: d.Width, radius: d.Radius, mass: d.Mass,
+        stiffnessDeflated: d.VerticalStiffnessDeflated, stiffnessPerPsi: d.pressure.PressureStiffnessGain ?? 0,
+        damping: d.DamperRate0, pressureIdeal: d.pressure.PressureIdeal });
     }
     return tyreCache.get(soft);
   };
@@ -168,6 +169,7 @@ export async function loadCar(paks, schemas, cfg) {
   return {
     name: car.ScreenName,
     mass: car.MassKG,
+    inertia: car.Inertia, // kg·m², in the suspension's axes: x pitch, y yaw, z roll
     wheelbase: s.Wheelbase,
     frontWeight: s.CgLocation,
     track: { front: s.TrackFront, rear: s.TrackRear },
