@@ -379,7 +379,7 @@ function togglePush() {
   view.mode = SIM.on ? 'push' : 'orbit';
   $('#weldbox').hidden = !SIM.on;
   $('#helpbtn').hidden = !SIM.on;
-  showHelp(SIM.on && localStorage.getItem('acr-car-lab-pushhelp') !== 'hidden');
+  showHelp(SIM.on && localStorage.getItem('acr-car-lab-pushhelp') === 'shown'); // hidden until asked for
   if (SIM.on) {
     buildSim();
     SIM.last = 0;
@@ -487,7 +487,7 @@ function layout() {
       h('div', { class: 'setmain' },
         h('section', { class: 'viewer' },
           h('div', { class: 'panel viewpanel' },
-            h('canvas', { id: 'view', 'aria-label': 'The running gear in 3D. Drag to turn, scroll or pinch to zoom, double-click to reset.' }),
+            h('canvas', { id: 'view', 'aria-label': 'The running gear in 3D. Drag to turn, right-drag to move the view, scroll or pinch to zoom, double-click to reset.' }),
             h('div', { class: 'viewctl' },
               h('div', { class: 'viewrow' },
                 ...['three', 'front', 'side', 'top'].map(v => h('button', { type: 'button', onclick: () => view.setView(v) },

@@ -19,7 +19,8 @@ factor is fitted, not read — see below.
   file, flagged when a value is no longer legal in this game version.
 - **3D:** the running gear as a wireframe that moves with the setup: suspension links, springs,
   uprights, tyres at their real width and radius, rims, discs at their real size. Drag to turn,
-  scroll or pinch to zoom, double-click to reset; **Angles ×10** makes toe and camber visible.
+  right-drag to move the view, scroll or pinch to zoom, double-click to reset; **Angles ×10**
+  makes toe and camber visible.
 - **Push / pull:** press or lift the body by hand. Grab a dot over a wheel, or anywhere on the
   dashed centre line between the axles, and drag: down presses, up lifts; the grabbed point
   follows the hand on a stiff spring, and an arrow shows the force. Let go and the car settles on

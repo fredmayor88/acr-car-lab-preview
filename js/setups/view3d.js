@@ -33,19 +33,31 @@ export class View3D {
     this.onGrab = null; this.onPull = null; this.onRelease = null;
     this.grab = null;
     this.handForce = 0; // the hand's force on the body (N, up), from the simulation
+    this.pan = [0, 0, 0]; // right-button drag moves the view; added to the car-centred target
+    this.panning = null;
     canvas.addEventListener('pointerdown', e => this.down(e));
     canvas.addEventListener('pointermove', e => this.move(e));
     for (const t of ['pointerup', 'pointercancel', 'pointerleave']) canvas.addEventListener(t, e => this.up(e));
     canvas.addEventListener('wheel', e => { e.preventDefault(); this.zoom(Math.exp(e.deltaY * 0.0012)); }, { passive: false });
     canvas.addEventListener('dblclick', () => this.setView('three'));
+    canvas.addEventListener('contextmenu', e => e.preventDefault()); // the right button pans
     new ResizeObserver(() => this.draw()).observe(canvas);
   }
 
-  setView(name) { Object.assign(this.cam, VIEWS[name]); this.cam.dist = name === 'top' ? 5.4 : 4.3; this.draw(); }
+  setView(name) {
+    Object.assign(this.cam, VIEWS[name]);
+    this.cam.dist = name === 'top' ? 5.4 : 4.3;
+    this.pan = [0, 0, 0];
+    this.draw();
+  }
   zoom(f) { this.cam.dist = Math.max(1.4, Math.min(14, this.cam.dist * f)); this.draw(); }
 
   down(e) {
     this.canvas.setPointerCapture(e.pointerId);
+    if (e.button === 2) { // right button: pan
+      this.panning = { id: e.pointerId, last: [e.clientX, e.clientY] };
+      return;
+    }
     this.pointers.set(e.pointerId, [e.clientX, e.clientY]);
     if (this.mode === 'push' && this.pointers.size === 1) {
       const r = this.canvas.getBoundingClientRect();
@@ -61,10 +73,17 @@ export class View3D {
     }
   }
   up(e) {
+    if (this.panning && this.panning.id === e.pointerId) { this.panning = null; return; }
     this.pointers.delete(e.pointerId);
     if (this.grab && this.grab.id === e.pointerId) { this.grab = null; this.onRelease?.(); this.draw(); }
   }
   move(e) {
+    if (this.panning && this.panning.id === e.pointerId) {
+      const [x0, y0] = this.panning.last;
+      this.panning.last = [e.clientX, e.clientY];
+      this.panBy(e.clientX - x0, e.clientY - y0);
+      return;
+    }
     const prev = this.pointers.get(e.pointerId);
     if (!prev) return;
     const cur = [e.clientX, e.clientY];
@@ -88,6 +107,20 @@ export class View3D {
     this.pointers.set(e.pointerId, cur);
   }
 
+  /**
+   * Move the view by a drag of (dx, dy) pixels: what is under the pointer follows it, at the
+   * depth of the point the camera looks at.
+   */
+  panBy(dx, dy) {
+    const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
+    const f = Math.min(W, H * 1.6) * 1.15 / this.cam.dist; // pixels per metre at the target
+    const { yaw, pitch } = this.cam;
+    const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
+    const right = [cy, 0, -sy], up = [-sp * sy, cp, -sp * cy]; // the screen's axes in the world
+    for (let k = 0; k < 3; k++) this.pan[k] += (-dx * right[k] + dy * up[k]) / f;
+    this.draw();
+  }
+
   /** scene: { car, axles: { front: {axle, m, tyre, disc, camberSet}, rear: {...} } } */
   set(scene) {
     this.scene = scene;
@@ -97,7 +130,8 @@ export class View3D {
 
   project(p, W, H) {
     const { yaw, pitch, dist } = this.cam;
-    const c = this.target || [0, 0.3, 0];
+    const base = this.target || [0, 0.3, 0];
+    const c = [base[0] + this.pan[0], base[1] + this.pan[1], base[2] + this.pan[2]];
     const t = [p[0] - c[0], p[1] - c[1], p[2] - c[2]];
     const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
     // camera looks at the origin from yaw (around y) and pitch (above the ground)
