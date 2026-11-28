@@ -4,7 +4,8 @@
 // game's save file, after a backup.
 //
 // Data: setups-data/<slug>.json (ranges, options, defaults: tools/build_setups_data.py).
-// Geometry, tyres, discs: read from the player's own install (js/game/), Chrome and Edge only.
+// Geometry, tyres, discs: read from the player's own install (js/game/) through a file picker,
+// and kept in the browser (IndexedDB) until the site moves to another game version.
 
 import '../theme.js';
 import { onThemeChange } from '../theme.js';
@@ -21,9 +22,9 @@ const SITE = new URL('../../', import.meta.url);
 
 const S = {
   data: null, schemas: null,
-  game: null, gameStatus: 'idle', gameError: '', gameHandle: null,
+  game: null, gameStatus: 'idle', gameError: '', gameReadAt: null,
   axles: null, measures: null,
-  saveDir: null, saveStatus: 'idle', saveError: '', save: null, mine: [],
+  saveDir: null, saveStatus: 'idle', saveError: '', save: null, mine: [], saveMode: null, saveFile: null,
   current: null, // { kind: 'default'|'save', key, name, base, values }
   compound: null,
   notes: {}, errors: {},
@@ -52,6 +53,10 @@ const signed = (x, d = 0) => {
 
 // ------------------------------------------------------------------ boot
 
+const PAKS_PATH = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Assetto Corsa Rally\\acr\\Content\\Paks';
+const SAVES_PATH = '%LOCALAPPDATA%\\acr\\Saved\\SaveGames';
+const CACHE = `car:${slug}`;
+
 async function boot() {
   const [data, schemas] = await Promise.all([
     fetch(new URL(`setups-data/${slug}.json`, SITE)).then(r => r.json()),
@@ -61,25 +66,43 @@ async function boot() {
   layout();
   pick({ kind: 'default', key: data.setups[0].name });
   if (DEV) {
-    S.save = parseSave(new Uint8Array(await (await fetch('/__save')).arrayBuffer()));
-    S.mine = listSetups(S.save).filter(s => s.car === S.data.saveId).sort((a, b) => b.time - a.time);
-    S.saveStatus = 'ready';
-    await loadGame(null, devSource());
+    useSave(new Uint8Array(await (await fetch('/__save')).arrayBuffer()), 'file', { name: 'dev', time: new Date() });
+    await loadGame(devSource());
     return;
   }
+  // the game data read on an earlier visit, while the site is for the same game version
+  const cached = await F.recall(CACHE).catch(() => null);
+  if (cached && cached.version === data.gameVersion) {
+    useGame(cached.game);
+    S.gameReadAt = new Date(cached.readAt);
+  }
   if (F.supported()) {
-    const g = await F.recall('game').catch(() => null);
-    if (g) { S.gameHandle = g; if (await F.permission(g, 'read') === 'granted') loadGame(g); else S.gameStatus = 'reconnect'; }
     const s = await F.recall('saves').catch(() => null);
-    if (s) { S.saveDir = s; if (await F.permission(s, 'readwrite') === 'granted') loadSave(); else S.saveStatus = 'reconnect'; }
+    if (s) {
+      S.saveDir = s;
+      if (await F.permission(s, 'readwrite') === 'granted') await loadSaveFolder();
+      else S.saveStatus = 'reconnect';
+    }
   }
   renderAll();
+}
+
+/** An ordinary file picker: no folder is off limits to it, unlike the File System Access API,
+ *  which Chrome refuses for Program Files and AppData. */
+function pickFiles(accept, multiple) {
+  return new Promise(resolve => {
+    const input = h('input', { type: 'file', accept, multiple, hidden: true });
+    input.addEventListener('change', () => { resolve([...input.files]); input.remove(); });
+    input.addEventListener('cancel', () => { resolve([]); input.remove(); });
+    document.body.append(input);
+    input.click();
+  });
 }
 
 // ------------------------------------------------------------------ game files
 
 // Local development only (tools/devserver.mjs): ?devpaks on localhost reads the game files over
-// HTTP byte ranges instead of through the folder picker, which automation cannot operate.
+// HTTP byte ranges instead of through the file picker, which automation cannot operate.
 const DEV = location.hostname === 'localhost' && new URLSearchParams(location.search).has('devpaks');
 class RemoteBlob {
   constructor(url, size, a = 0, b = size) { this.url = url; this.size = b - a; this.a = a; this.b = b; this.total = size; }
@@ -98,41 +121,49 @@ function devSource() {
   };
 }
 
-async function connectGame() {
-  try {
-    const dir = S.gameStatus === 'reconnect' && S.gameHandle && await F.request(S.gameHandle, 'read')
-      ? S.gameHandle : await window.showDirectoryPicker({ id: 'acr-game', mode: 'read' });
-    await loadGame(dir);
-  } catch (e) {
-    if (e.name !== 'AbortError') { S.gameStatus = 'error'; S.gameError = e.message; renderAll(); }
+async function readGameFiles() {
+  const files = await pickFiles('.utoc,.ucas', true);
+  if (!files.length) return;
+  const by = new Map(files.map(f => [f.name, f]));
+  const tocs = files.filter(f => f.name.endsWith('.utoc'));
+  const missing = tocs.map(f => f.name.slice(0, -5) + '.ucas').filter(n => !by.has(n));
+  if (!tocs.length || missing.length) {
+    S.gameStatus = 'error';
+    S.gameError = 'Select both files together (hold Ctrl): pakchunk1-Windows.utoc and pakchunk1-Windows.ucas.';
+    renderAll();
+    return;
   }
+  await loadGame({ names: async () => [...by.keys()], file: async n => by.get(n) });
 }
 
-async function loadGame(dir, source = null) {
-  S.gameStatus = 'loading'; renderStatus();
+async function loadGame(source) {
+  S.gameStatus = 'loading'; renderStatus(); renderView();
   try {
-    if (!source) {
-      const paks = await F.paksFolder(dir);
-      if (!paks) throw new Error('No game files there. Pick the "Assetto Corsa Rally" folder (Steam: Manage, Browse local files).');
-      source = F.paksSource(paks);
-    }
     const { decompress } = await import('../../vendor/ooz-wasm/index.js');
     const discs = S.data.params.filter(p => p.suffix === 'Disc').flatMap(p => p.options.map(o => o.id));
-    S.game = await loadCar(new Paks(source, decompress), S.schemas,
+    const game = await loadCar(new Paks(source, decompress), S.schemas,
       { ...S.data.assets, wheelsSet: S.data.wheelsSet, discs });
-    S.axles = { front: new Axle(S.game, 'front'), rear: new Axle(S.game, 'rear') };
-    const def = S.data.setups.find(s => s.surface === 'Tarmac') ?? S.data.setups[0];
-    for (const w of ['front', 'rear']) {
-      S.axles[w].setDefault(axleValues(w, { ...def.values,
-        [`Suspensions.${cap(w)}.AdjusterRing`]: S.axles[w].ring0, [`Suspensions.${cap(w)}.SpringStiffness`]: S.axles[w].k0 }));
-    }
-    if (dir) { await F.remember('game', dir); S.gameHandle = dir; }
-    S.gameStatus = 'ready';
+    useGame(game);
+    S.gameReadAt = new Date();
+    if (!DEV) await F.remember(CACHE, { version: S.data.gameVersion, readAt: S.gameReadAt.getTime(), game }).catch(() => {});
   } catch (e) {
-    S.gameStatus = 'error'; S.gameError = e.message;
+    S.gameStatus = 'error';
+    S.gameError = /Not in the game files/.test(e.message)
+      ? `${e.message}. Select pakchunk1-Windows.utoc and pakchunk1-Windows.ucas.` : e.message;
     console.error(e);
   }
   renderAll();
+}
+
+function useGame(game) {
+  S.game = game;
+  S.axles = { front: new Axle(game, 'front'), rear: new Axle(game, 'rear') };
+  const def = S.data.setups.find(s => s.surface === 'Tarmac') ?? S.data.setups[0];
+  for (const w of ['front', 'rear']) {
+    S.axles[w].setDefault(axleValues(w, { ...def.values,
+      [`Suspensions.${cap(w)}.AdjusterRing`]: S.axles[w].ring0, [`Suspensions.${cap(w)}.SpringStiffness`]: S.axles[w].k0 }));
+  }
+  S.gameStatus = 'ready';
 }
 
 const cap = w => w[0].toUpperCase() + w.slice(1);
@@ -159,58 +190,106 @@ function compute() {
 }
 
 // ------------------------------------------------------------------ save file
+//
+// Two ways in. The standard one: open CarSetupsDataSaveSlot.sav with a file picker; saving
+// downloads the updated file for the player to copy into SaveGames. The direct one, Chrome and
+// Edge: a folder link (a directory junction) to SaveGames, picked once. Chrome will not open
+// %LOCALAPPDATA% itself, but may open a link to it; then saving writes into the game, after a
+// backup to SaveGames\CarLabBackups.
 
-async function connectSaves() {
-  try {
-    let dir = S.saveStatus === 'reconnect' && S.saveDir && await F.request(S.saveDir, 'readwrite') ? S.saveDir : null;
-    if (!dir) dir = await window.showDirectoryPicker({ id: 'acr-saves', mode: 'readwrite' });
-    if (!await F.isSaveFolder(dir)) throw new Error(`No ${F.SAVE_FILE} there. The folder is %LOCALAPPDATA%\\acr\\Saved\\SaveGames: paste that into the folder bar of the picker.`);
-    S.saveDir = dir;
-    await F.remember('saves', dir);
-    await loadSave();
-  } catch (e) {
-    if (e.name !== 'AbortError') { S.saveStatus = 'error'; S.saveError = e.message; }
-  }
-  renderAll();
+function useSave(bytes, mode, file) {
+  S.save = parseSave(bytes);
+  S.mine = listSetups(S.save).filter(s => s.car === S.data.saveId).sort((a, b) => b.time - a.time);
+  S.saveMode = mode;
+  S.saveFile = file;
+  S.saveStatus = 'ready';
 }
 
-async function loadSave() {
+async function openSaveFile() {
+  const [f] = await pickFiles('.sav', false);
+  if (!f) return;
   try {
-    S.save = parseSave(await F.readSave(S.saveDir));
-    S.mine = listSetups(S.save).filter(s => s.car === S.data.saveId)
-      .sort((a, b) => b.time - a.time);
-    S.saveStatus = 'ready';
+    if (f.name !== F.SAVE_FILE) throw new Error(`That is ${f.name}. The setups are in ${F.SAVE_FILE}, in ${SAVES_PATH}.`);
+    useSave(new Uint8Array(await f.arrayBuffer()), 'file', { name: f.name, time: new Date(f.lastModified) });
+    S.saved = '';
   } catch (e) {
     S.saveStatus = 'error'; S.saveError = e.message;
   }
   renderAll();
 }
 
+async function connectSaveFolder() {
+  try {
+    let dir = S.saveStatus === 'reconnect' && S.saveDir && await F.request(S.saveDir, 'readwrite') ? S.saveDir : null;
+    if (!dir) dir = await window.showDirectoryPicker({ id: 'acr-saves', mode: 'readwrite' });
+    if (!await F.isSaveFolder(dir)) throw new Error(`No ${F.SAVE_FILE} in that folder: pick the link to ${SAVES_PATH}.`);
+    S.saveDir = dir;
+    await F.remember('saves', dir);
+    await loadSaveFolder();
+  } catch (e) {
+    if (e.name !== 'AbortError') { S.saveStatus = 'error'; S.saveError = e.message; }
+  }
+  renderAll();
+}
+
+async function loadSaveFolder() {
+  try {
+    useSave(await F.readSave(S.saveDir), 'folder', null);
+  } catch (e) {
+    S.saveStatus = 'error'; S.saveError = e.message;
+  }
+  renderAll();
+}
+
+async function forgetSaveFolder() {
+  await F.remember('saves', null).catch(() => {});
+  S.saveDir = null;
+  S.save = null; S.mine = []; S.saveMode = null; S.saveStatus = 'idle';
+  renderAll();
+}
+
+function download(bytes, name) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: 'application/octet-stream' }));
+  const a = h('a', { href: url, download: name, hidden: true });
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+}
+
 async function saveToGame() {
   const name = $('#save-name').value.trim();
   const track = $('#save-track').value;
   const surface = $('#save-surface').value;
-  const closed = $('#save-closed').checked;
   const msg = $('#save-msg');
   if (DEV) return say(msg, 'Development mode reads the save file but never writes it.', true);
   const bad = problems(S.data.params, S.current.values);
   if (!name) return say(msg, 'Give the setup a name.', true);
-  if (!closed) return say(msg, 'Close the game first, then tick the box: the game rewrites this file when it exits.', true);
+  if (S.saveMode === 'folder' && !$('#save-closed').checked) {
+    return say(msg, 'Close the game first, then tick the box: the game rewrites this file when it exits.', true);
+  }
   if (bad.length) return say(msg, `Fix ${bad.length} value${bad.length > 1 ? 's' : ''} first.`, true);
   try {
-    // re-read: the file may have changed since it was listed
-    const fresh = parseSave(await F.readSave(S.saveDir));
-    const versions = listSetups(fresh).map(s => s.version).filter(v => /^\d+\.\d+/.test(v));
+    // straight into the game: re-read, the file may have changed since it was listed
+    const base = S.saveMode === 'folder' ? parseSave(await F.readSave(S.saveDir)) : S.save;
+    const versions = listSetups(base).map(s => s.version).filter(v => /^\d+\.\d+/.test(v));
     const version = versions.sort(cmpVersion).pop() ?? `${S.data.gameVersion}.0.0`;
     const template = S.current.kind === 'save'
-      ? fresh.cars.find(c => (c.id.s ?? c.id) === S.data.saveId)?.setups[S.current.index] : undefined;
-    const next = addSetup(fresh, S.data.params, S.current.values,
+      ? base.cars.find(c => (c.id.s ?? c.id) === S.data.saveId)?.setups[S.current.index] : undefined;
+    const next = addSetup(base, S.data.params, S.current.values,
       { name, track, surface: surface || null, carId: S.data.saveId, version, template });
     const bytes = serializeSave(next);
-    parseSave(bytes); // never write something this reader could not read back
-    const backup = await F.writeSave(S.saveDir, bytes);
-    S.saved = `Saved "${name}" for ${track}. The previous file is in SaveGames\\${backup}.`;
-    await loadSave();
+    parseSave(bytes); // never hand over something this reader could not read back
+    if (S.saveMode === 'folder') {
+      const backup = await F.writeSave(S.saveDir, bytes);
+      S.saved = `Saved "${name}" for ${track}, straight into the game. The previous file is in SaveGames\\${backup}.`;
+      await loadSaveFolder();
+    } else {
+      download(bytes, F.SAVE_FILE);
+      useSave(bytes, 'file', { name: F.SAVE_FILE, time: new Date(), downloaded: true });
+      S.saved = `Downloaded ${F.SAVE_FILE} with "${name}" added. With the game closed: move the old ${F.SAVE_FILE} out of ${SAVES_PATH} into a folder of your own (that is your backup), then copy the downloaded one in.`;
+      renderAll();
+    }
   } catch (e) {
     say(msg, `Not saved: ${e.message}`, true);
   }
@@ -286,29 +365,40 @@ function renderAll() {
 function renderStatus() {
   const el = $('#status');
   if (!el) return;
-  const items = [];
-  if (!F.supported()) {
-    items.push(h('p', { class: 'note' }, 'The 3D view, the measurements and saving into the game read your game install, which needs ',
-      h('b', {}, 'Chrome or Edge'), ' on the computer with the game. The setups and the editor below work in any browser.'));
-  } else {
-    const g = {
-      idle: [h('button', { type: 'button', class: 'act', onclick: connectGame }, 'Connect game files'),
-        h('span', { class: 'hint' }, 'Pick the Assetto Corsa Rally folder (Steam: Manage, Browse local files). Read only.')],
-      reconnect: [h('button', { type: 'button', class: 'act', onclick: connectGame }, 'Reconnect game files')],
-      loading: [h('span', { class: 'busy' }, 'Reading the game files…')],
-      ready: [h('span', { class: 'ok' }, '●'), ` Game files: ${S.game?.name ?? ''}, read from your install`],
-      error: [h('button', { type: 'button', class: 'act', onclick: connectGame }, 'Connect game files'), h('span', { class: 'bad' }, S.gameError)],
-    }[S.gameStatus];
-    const s = {
-      idle: [h('button', { type: 'button', class: 'act', onclick: connectSaves }, 'Connect save folder'),
-        h('span', { class: 'hint' }, 'To list your setups and save into the game: %LOCALAPPDATA%\\acr\\Saved\\SaveGames')],
-      reconnect: [h('button', { type: 'button', class: 'act', onclick: connectSaves }, 'Reconnect save folder')],
-      ready: [h('span', { class: 'ok' }, '●'), ` Save file: ${S.mine.length} setup${S.mine.length === 1 ? '' : 's'} of this car`],
-      error: [h('button', { type: 'button', class: 'act', onclick: connectSaves }, 'Connect save folder'), h('span', { class: 'bad' }, S.saveError)],
-    }[S.saveStatus];
-    items.push(h('div', { class: 'conn' }, ...g), h('div', { class: 'conn' }, ...s));
-  }
-  el.replaceChildren(...items);
+  const when = d => d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  const copyable = text => h('code', { class: 'path', title: 'Copy, then paste into the file dialog\'s address bar' }, text);
+  const readBtn = label => h('button', { type: 'button', class: 'act', onclick: readGameFiles }, label);
+  const g = {
+    idle: [readBtn('Read game files'),
+      h('span', { class: 'hint' }, 'Select ', h('b', {}, 'pakchunk1-Windows.utoc'), ' and ', h('b', {}, 'pakchunk1-Windows.ucas'),
+        ' (both, hold Ctrl) in ', copyable(PAKS_PATH), '. Read only, once: the page keeps what it needs.')],
+    loading: [h('span', { class: 'busy' }, 'Reading the game files…')],
+    ready: [h('span', { class: 'ok' }, '●'), ` Game files: ${S.game?.name ?? ''}, read from your install${S.gameReadAt && !DEV ? ' on ' + when(S.gameReadAt) : ''}`,
+      !DEV && h('button', { type: 'button', class: 'linkbtn', onclick: readGameFiles, title: 'After a game update' }, 'Read again')],
+    error: [readBtn('Read game files'), h('span', { class: 'bad' }, S.gameError)],
+  }[S.gameStatus];
+  const openBtn = label => h('button', { type: 'button', class: 'act', onclick: openSaveFile }, label);
+  const linkHelp = F.supported() && S.saveMode !== 'folder' && h('details', { class: 'linkhelp' },
+    h('summary', {}, 'Save straight into the game instead (folder link)'),
+    h('p', {}, 'Chrome does not let a website open ', h('code', {}, SAVES_PATH), ' itself, but it may open a link to it. Make the link once: open a Command Prompt (Windows key, type ', h('b', {}, 'cmd'), ', Enter) and paste:'),
+    h('pre', {}, 'mklink /J "%USERPROFILE%\\ACR-SaveGames" "%LOCALAPPDATA%\\acr\\Saved\\SaveGames"'),
+    h('p', {}, 'Then pick the new ', h('b', {}, 'ACR-SaveGames'), ' folder in your user folder. Saving then writes into the game, after a backup to SaveGames\\', F.BACKUP_DIR, '.'),
+    h('button', { type: 'button', class: 'act', onclick: connectSaveFolder }, 'Connect the folder link'));
+  const fileLine = S.saveFile?.downloaded
+    ? ` Save file: ${S.mine.length} setups of this car, including the one just downloaded`
+    : ` Save file: ${S.mine.length} setup${S.mine.length === 1 ? '' : 's'} of this car${S.saveFile?.time && !DEV ? ` (file from ${when(S.saveFile.time)})` : ''}`;
+  const s = {
+    idle: [openBtn('Open save file'),
+      h('span', { class: 'hint' }, 'To list your setups and save into the game: ', h('b', {}, F.SAVE_FILE), ' in ', copyable(SAVES_PATH), '.'), linkHelp],
+    reconnect: [h('button', { type: 'button', class: 'act', onclick: connectSaveFolder }, 'Reconnect the save folder link'),
+      openBtn('Open save file instead')],
+    ready: S.saveMode === 'folder'
+      ? [h('span', { class: 'ok' }, '●'), ` Save folder link: ${S.mine.length} setups of this car. Saving goes straight into the game.`,
+        h('button', { type: 'button', class: 'linkbtn', onclick: forgetSaveFolder }, 'Disconnect')]
+      : [h('span', { class: 'ok' }, '●'), fileLine, !DEV && h('button', { type: 'button', class: 'linkbtn', onclick: openSaveFile }, 'Open again'), !DEV && linkHelp],
+    error: [openBtn('Open save file'), h('span', { class: 'bad' }, S.saveError), linkHelp],
+  }[S.saveStatus];
+  el.replaceChildren(h('div', { class: 'conn' }, ...g.filter(Boolean)), h('div', { class: 'conn' }, ...s.filter(Boolean)));
 }
 
 function renderList() {
@@ -335,7 +425,7 @@ function renderList() {
       h('h3', {}, 'Game defaults'), h('ul', {}, ...defaults),
       h('h3', {}, 'Your setups'),
       S.saveStatus === 'ready' ? (mine.length ? h('ul', {}, ...mine) : h('p', { class: 'hint' }, 'None for this car yet.'))
-        : h('p', { class: 'hint' }, F.supported() ? 'Connect the save folder to list them.' : 'Needs Chrome or Edge.')));
+        : h('p', { class: 'hint' }, 'Open your save file above to list them.')));
 }
 
 function measureRows() {
@@ -365,7 +455,7 @@ function renderMeasures() {
   const el = $('#measures');
   if (!S.measures) {
     el.replaceChildren(h('h2', {}, 'Measurements'), h('p', { class: 'cap' },
-      F.supported() ? 'Connect the game files to see ride height, toe in degrees, wheel rates and the parts in 3D.' : 'Needs Chrome or Edge and the game installed.'));
+      'Read the game files above to see ride height, toe in degrees, wheel rates and the parts in 3D.'));
     return;
   }
   const M = S.measures;
@@ -479,9 +569,8 @@ function renderEditor() {
 function renderSave() {
   const el = $('#savebox');
   if (!S.current) return;
-  if (!F.supported()) { el.replaceChildren(); return; }
   if (S.saveStatus !== 'ready') {
-    el.replaceChildren(h('h2', {}, 'Save into the game'), h('p', { class: 'cap' }, 'Connect the save folder above to save this setup into the game.'));
+    el.replaceChildren(h('h2', {}, 'Save into the game'), h('p', { class: 'cap' }, 'Open your save file above to save this setup into the game.'));
     return;
   }
   const tracks = [...new Set(listSetups(S.save).map(s => s.track))].sort();
@@ -489,7 +578,10 @@ function renderSave() {
   const surfaces = ['Tarmac', 'Gravel', 'Snow'];
   el.replaceChildren(
     h('h2', {}, 'Save into the game'),
-    h('p', { class: 'cap' }, 'Adds this setup to your save file as a new one; nothing already there changes. A copy of the file goes to SaveGames\\', F.BACKUP_DIR, ' first.'),
+    S.saveMode === 'folder'
+      ? h('p', { class: 'cap' }, 'Adds this setup to your save file as a new one; nothing already there changes. A copy of the file goes to SaveGames\\', F.BACKUP_DIR, ' first.')
+      : h('p', { class: 'cap' }, 'Downloads your save file with this setup added as a new one; nothing already there changes. Then, with the game closed, you swap it in for the old one and keep the old one as your backup. ',
+        h('b', {}, 'Played since you opened the file?'), ' Open it again first, or those changes are not in the download.'),
     h('div', { class: 'saverow' },
       h('div', { class: 'ctl' }, h('label', { for: 'save-name' }, 'Name'),
         h('input', { id: 'save-name', type: 'text', maxlength: 40, value: S.current.kind === 'save' ? `${S.current.name} (edited)` : `Car Lab ${S.current.name}` })),
@@ -498,8 +590,8 @@ function renderSave() {
       h('div', { class: 'ctl' }, h('label', { for: 'save-surface' }, 'Surface'),
         h('select', { id: 'save-surface' }, h('option', { value: '' }, 'Any'),
           ...surfaces.map(s => h('option', { value: s, selected: s === S.current.surface }, s))))),
-    h('label', { class: 'closed' }, h('input', { type: 'checkbox', id: 'save-closed' }), 'The game is closed'),
-    h('button', { type: 'button', class: 'act big', onclick: saveToGame }, 'Save into the game'),
+    S.saveMode === 'folder' && h('label', { class: 'closed' }, h('input', { type: 'checkbox', id: 'save-closed' }), 'The game is closed'),
+    h('button', { type: 'button', class: 'act big', onclick: saveToGame }, S.saveMode === 'folder' ? 'Save into the game' : 'Download the updated save file'),
     h('p', { class: 'savemsg' + (S.saved ? ' good' : ''), id: 'save-msg', role: 'status' }, S.saved));
 }
 
@@ -509,7 +601,7 @@ function renderView() {
     view.set(null);
     empty.hidden = false;
     empty.textContent = S.gameStatus === 'loading' ? 'Reading the game files…'
-      : F.supported() ? 'Connect the game files to see the car.' : 'The 3D view needs Chrome or Edge and the game installed.';
+      : 'Read the game files to see the car.';
     return;
   }
   empty.hidden = true;

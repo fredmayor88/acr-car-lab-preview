@@ -462,3 +462,14 @@ header:has(.tabs) .sub{margin-bottom:14px}
   .prow .phint{grid-column:1 / -1}
   .prow .reset{grid-column:2}
 }
+.path{font:11.5px "SF Mono",Menlo,Consolas,monospace;color:var(--fg);background:var(--surface);
+  border:1px solid var(--line);border-radius:2px;padding:1px 5px;user-select:all;word-break:break-all}
+.gamebar .conn{flex-basis:100%}
+.linkbtn{font:inherit;font-size:12px;color:var(--accent-text);background:none;border:0;cursor:pointer;
+  padding:2px 4px;text-decoration:underline;text-underline-offset:2px}
+.linkhelp{flex-basis:100%;font-size:12px;color:var(--muted-text);max-width:820px}
+.linkhelp summary{cursor:pointer;color:var(--accent-text)}
+.linkhelp p{margin:8px 0}
+.linkhelp pre{font:12px "SF Mono",Menlo,Consolas,monospace;color:var(--fg);background:var(--surface);
+  border:1px solid var(--line);border-radius:2px;padding:8px 10px;overflow-x:auto;user-select:all}
+.linkhelp code{font:11.5px "SF Mono",Menlo,Consolas,monospace}

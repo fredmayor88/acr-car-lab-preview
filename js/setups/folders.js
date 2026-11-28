@@ -1,8 +1,8 @@
-// The two folders the Setups tab works with, picked once and remembered (IndexedDB keeps the
-// FileSystemDirectoryHandle; the browser asks again for permission on a later visit).
-//
-//   game  the Assetto Corsa Rally install (or its acr/Content/Paks): read only
-//   saves %LOCALAPPDATA%\acr\Saved\SaveGames: read and write
+// The save folder link: a FileSystemDirectoryHandle to a directory junction pointing at
+// %LOCALAPPDATA%cr\Saved\SaveGames, picked once and remembered in IndexedDB (the browser asks
+// again for permission on a later visit). Chrome refuses the folder picker for AppData and Program
+// Files themselves, which is why the game files and the save file are otherwise read through an
+// ordinary file picker (page.js). Also the small IndexedDB store the page keeps its cache in.
 //
 // Chrome and Edge only: other browsers have no showDirectoryPicker.
 
@@ -40,32 +40,6 @@ export async function permission(handle, mode) {
 /** Ask (needs a click). */
 export async function request(handle, mode) {
   try { return (await handle.requestPermission({ mode })) === 'granted'; } catch { return false; }
-}
-
-async function child(dir, name) {
-  for await (const [n, h] of dir.entries()) if (n.toLowerCase() === name.toLowerCase() && h.kind === 'directory') return h;
-  return null;
-}
-
-/** From whatever folder was picked, the Paks folder: the install, acr, Content or Paks itself. */
-export async function paksFolder(dir) {
-  const names = [];
-  for await (const [n] of dir.entries()) names.push(n);
-  if (names.some(n => n.endsWith('.utoc'))) return dir;
-  for (const path of [['acr', 'Content', 'Paks'], ['Content', 'Paks'], ['Paks']]) {
-    let d = dir;
-    for (const step of path) { d = d && await child(d, step); }
-    if (d) return d;
-  }
-  return null;
-}
-
-/** A Paks folder as the source js/game/gameData.js reads. */
-export function paksSource(dir) {
-  return {
-    async names() { const out = []; for await (const [n, h] of dir.entries()) if (h.kind === 'file') out.push(n); return out; },
-    async file(name) { return (await dir.getFileHandle(name)).getFile(); },
-  };
 }
 
 export const SAVE_FILE = 'CarSetupsDataSaveSlot.sav';

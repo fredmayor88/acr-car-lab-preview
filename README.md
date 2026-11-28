@@ -25,11 +25,22 @@ factor is fitted, not read — see below.
 - **Editor:** every setup value, by − / + (Shift: ten steps), arrow keys, or typing. Values are
   checked against the car's legal range and step; options that depend on another choice (disc,
   then calipers, then pads) follow it.
-- **Save into the game:** adds the setup to `CarSetupsDataSaveSlot.sav` as a new entry, after a
-  copy of the file goes to `SaveGames\CarLabBackups\`. Only with the game closed.
+- **Save into the game:** adds the setup to `CarSetupsDataSaveSlot.sav` as a new entry; nothing
+  already in the file changes. By default the page downloads the updated file, for the player to
+  swap in with the game closed, keeping the old one as the backup. With a folder link (below) it
+  writes straight into the game instead, after a copy goes to `SaveGames\CarLabBackups\`.
 
-The 3D view, the measurements and saving read the player's own install and save folder through
-the browser's folder picker: **Chrome or Edge only**. The list and the editor work anywhere.
+Getting at the files. Chrome refuses the File System Access API (the folder picker) for Program
+Files and AppData, so:
+
+- **Game files:** an ordinary file picker. The player selects `pakchunk1-Windows.utoc` and
+  `pakchunk1-Windows.ucas` in `...\Assetto Corsa Rallycr\Content\Paks`, once; the decoded car is
+  kept in the browser (IndexedDB) until the site moves to another game version. Any browser.
+- **Save file:** an ordinary file picker for `CarSetupsDataSaveSlot.sav`; saving downloads. Any
+  browser.
+- **Folder link (optional, Chrome and Edge):** a directory junction to SaveGames
+  (`mklink /J "%USERPROFILE%\ACR-SaveGames" "%LOCALAPPDATA%cr\Saved\SaveGames"`), picked with the
+  folder picker, may be allowed where SaveGames itself is not. Then saving writes in place.
 
 How the numbers are made:
 
