@@ -27,7 +27,14 @@ factor is fitted, not read — see below.
   bars, with the game's sprung mass and pitch and roll inertia. **Wheels welded** keeps the wheel
   centres put; unticked, each wheel is its hub's mass on its tyre (the game's vertical stiffness,
   deflated carcass plus a gain per psi of the setup's pressure, and its damping), so the car can
-  be lifted clear and dropped. Not modelled: tyre grip, body flex, large angles.
+  be lifted clear and dropped. The tyres squash in both modes (drawn flat where they meet the
+  ground), and the anti-roll bars are drawn schematically (the game gives their stiffness, not
+  their shape). Not modelled: tyre grip, body flex, large angles. The numbers in the top left
+  (each corner's travel from rest, the force through spring and stops, the tyre's load and
+  squash, the anti-roll bars) are always there; the help sits behind the **?** in the bottom left.
+- **Number fields:** a bar under each number shows where it sits in the allowed range, with a tick
+  at the setup's own value. Drag left or right on the number to scrub the whole range (Shift for
+  fine), or click or drag on the bar; a plain click selects the number for typing.
 - **Measurements:** ride height (estimated), change from the car's default, rake, motion ratio,
   wheel rate, ride frequency, camber and toe at ride height, tyre and disc sizes.
 - **Editor:** every setup value, by − / + (Shift: ten steps), arrow keys, or typing. Values are
@@ -62,7 +69,9 @@ How the numbers are made:
 - **Ride height** is a model: the adjuster ring is the spring seat, the spring carries the corner's
   sprung weight through the geometry's motion ratio, and the spring's free length is fixed by
   assuming the car sits at its design position on its own default ring and spring. Changes follow
-  from the geometry; the absolute figure rests on that assumption.
+  from the geometry; the absolute figure rests on that assumption. The wheel centre sits at the
+  tyre's radius less its squash under the corner's weight (the tyre's vertical stiffness from the
+  game at the setup's pressure), so pressure moves the ride height a little too.
 - **Bump stops** are the game's: each suspension names a rubber stop (`DA_Bumpstop_NN`: length,
   base area, taper, Mooney-Rivlin C1 and C2) and a gap, resolved through the package's imports.
   The Stratos stops sit on the damper (`OnDamper`) and touch once it has shortened by the gap;

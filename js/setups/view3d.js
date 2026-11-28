@@ -123,7 +123,7 @@ export class View3D {
     ctx.clearRect(0, 0, W, H);
     const css = getComputedStyle(c);
     const col = name => css.getPropertyValue(name).trim();
-    const colours = { grid: col('--line'), chassis: col('--muted'), link: col('--data'), stop: col('--fg-strong'),
+    const colours = { grid: col('--line'), chassis: col('--muted'), link: col('--data'), stop: col('--fg-strong'), arb: col('--data'),
       tyre: col('--fg'), disc: col('--warn'), spring: col('--accent'), text: col('--muted-text'),
       mark: col('--accent-text') };
     if (!this.scene) return;
@@ -256,8 +256,9 @@ export function layout(scene) {
   const { car, axles } = scene;
   const wb = car.wheelbase;
   const zf = wb * (1 - car.frontWeight), zr = -wb * car.frontWeight;
-  const yf = axles.front.tyre.radius - axles.front.m.travel;
-  const yr = axles.rear.tyre.radius - axles.rear.m.travel;
+  // the wheel centre sits at the tyre's loaded radius: its radius less its squash
+  const yf = (axles.front.loadedRadius ?? axles.front.tyre.radius) - axles.front.m.travel;
+  const yr = (axles.rear.loadedRadius ?? axles.rear.tyre.radius) - axles.rear.m.travel;
   // the body is rigid: its frame height varies linearly from the rear axle to the front
   const bodyY = z => yr + (yf - yr) * (z - zr) / (zf - zr);
   return { zf, zr, bodyY };
@@ -268,6 +269,7 @@ export function buildScene(scene, k = 1) {
   const L = layout(scene);
   const segs = [];
   const carPoints = { front: [], rear: [] };
+  const arbEnds = { front: [], rear: [] };
   for (const which of ['front', 'rear']) {
     const ax = axles[which];
     const z0 = which === 'front' ? L.zf : L.zr;
@@ -324,8 +326,10 @@ export function buildScene(scene, k = 1) {
       const A = mirror(axis), F = mirror(fwd), U = mirror(up);
       const { width, radius, rimDiameter } = ax.tyre;
       const off = (c, d) => [c[0] + A[0] * d, c[1] + A[1] * d, c[2] + A[2] * d];
-      const outer = circle(off(centre, -width / 2), F, U, radius);
-      const inner = circle(off(centre, width / 2), F, U, radius);
+      // the tyre squashed flat where it meets the ground
+      const ground = pts => pts.map(q => [q[0], Math.max(0, q[1]), q[2]]);
+      const outer = ground(circle(off(centre, -width / 2), F, U, radius));
+      const inner = ground(circle(off(centre, width / 2), F, U, radius));
       segs.push(...polyline(outer, 'tyre', 1.4), ...polyline(inner, 'tyre', 1.4));
       for (let i = 0; i < 28; i += 2) segs.push({ a: outer[i], b: inner[i], kind: 'tyre', width: 0.6 });
       if (rimDiameter) segs.push(...polyline(circle(off(centre, -width / 2), F, U, rimDiameter / 2, 24), 'chassis', 1));
@@ -333,11 +337,23 @@ export function buildScene(scene, k = 1) {
         const dz = Math.min(width / 2, 0.07);
         for (const d of [dz, dz + ax.disc.thickness]) segs.push(...polyline(circle(off(centre, d), F, U, ax.disc.diameter / 2, 24), 'disc', 1.6));
       }
+      // anti-roll bar (schematic: the game gives its stiffness, not its shape): a bar across the
+      // car near the lower arms' inner pivots, an arm back from each end, a drop link down to the
+      // lower ball joint, which moves with the wheel
+      const arb = arbPoints(susp);
+      if (arb) {
+        const ball = at(arb.ballBody, arb.ball);
+        const end = W(arb.end);
+        const tip = [ball[0], ball[1] + 0.07, ball[2]];
+        segs.push({ a: end, b: tip, kind: 'arb', width: 1.8, dash: [5, 3] }, { a: tip, b: ball, kind: 'arb', width: 1.2, dash: [5, 3] });
+        arbEnds[which].push(end);
+      }
       // ride-height marker: ground to the body datum under the wheel centre
       const datum = [side * (half - 0.25), yc + car.baseY[which], z0];
       segs.push({ a: [datum[0], 0, z0], b: datum, kind: 'mark', width: 1, dash: [3, 3] });
     }
   }
+  for (const which of ['front', 'rear']) if (arbEnds[which].length === 2) segs.push({ a: arbEnds[which][0], b: arbEnds[which][1], kind: 'arb', width: 2.4, dash: [5, 3] });
   // chassis: join the car-side points across the car and along each side
   for (const which of ['front', 'rear']) {
     const pts = carPoints[which];
@@ -399,6 +415,21 @@ function bumpStop(C, H, stop, m) {
   ring(cap, rBase * 1.3, 'chassis', 1.4);
   segs.push({ a: H, b: cap, kind: 'chassis', width: 2.4 }); // the damper body up to its cap
   return segs;
+}
+
+/**
+ * Where the schematic anti-roll bar goes on a corner: its end, on the car, inboard and level with
+ * the lower ball joint, 18 cm towards the middle of the car; and that ball joint, which the drop
+ * link reaches. None for a corner with no lower ball joint.
+ */
+function arbPoints(susp) {
+  const balls = susp.Joints.filter(j => (j.Body_2 || 'hub') === 'hub' && j.Type !== 2)
+    .map(j => ({ p: j.Attachment_Outside, body: 'hub' }));
+  for (const j of susp.Joints) if (j.Type === 5 && j.Body_1 && !j.Body_2) balls.push({ p: j.Attachment_Inside, body: j.Body_1 });
+  if (!balls.length) return null;
+  const low = balls.reduce((a, b) => (b.p[1] < a.p[1] ? b : a));
+  const zIn = low.p[2] > 0 ? -0.18 : 0.18;
+  return { ball: low.p, ballBody: low.body, end: [low.p[0] + 0.2, low.p[1] + 0.07, low.p[2] + zIn] };
 }
 
 function helix(a, b, r, turns) {

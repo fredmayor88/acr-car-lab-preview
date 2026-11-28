@@ -179,15 +179,25 @@ function axleValues(which, v) {
   };
 }
 
+/** The tyre's vertical stiffness (N/m): its deflated carcass plus a gain per psi of pressure. */
+function tyreStiffness(tyre, psi) {
+  return (tyre.stiffnessDeflated || 40000) + (tyre.stiffnessPerPsi || 0) * (psi ?? tyre.pressureIdeal ?? 25);
+}
+
 function compute() {
   S.measures = null;
   if (!S.game || !S.current) return;
   const comp = S.game.compounds[S.compound] ?? Object.values(S.game.compounds)[0];
   const out = {};
   for (const w of ['front', 'rear']) {
-    const m = S.axles[w].measure(axleValues(w, S.current.values), comp[w].tyre.radius);
+    const tyre = comp[w].tyre;
+    // the tyre squashes under the corner's weight: the wheel centre sits lower by that much
+    const stiffness = tyreStiffness(tyre, S.current.values[`Wheels.${cap(w)}.TyrePressure`]);
+    const squash = (S.axles[w].load + (S.axles[w].hub.Mass || 0) * 9.81) / stiffness;
+    const loadedRadius = tyre.radius - squash;
+    const m = S.axles[w].measure(axleValues(w, S.current.values), loadedRadius);
     const discId = S.current.values[`Brakes.${cap(w)}.Disc`];
-    out[w] = { m, tyre: comp[w].tyre, disc: S.game.discs[discId] ?? null };
+    out[w] = { m, tyre, disc: S.game.discs[discId] ?? null, stiffness, squash, loadedRadius };
   }
   S.measures = out;
 }
@@ -355,11 +365,8 @@ function buildSim() {
   for (const w of ['front', 'rear']) axles[w] = new AxleSim(S.axles[w], setupFor(w), S.measures[w].m.travel);
   const L = viewLayout({ car: S.game, axles: S.measures });
   const comp = S.game.compounds[S.compound] ?? Object.values(S.game.compounds)[0];
-  const tyres = Object.fromEntries(['front', 'rear'].map(w => {
-    const t = comp[w].tyre;
-    const psi = S.current.values[`Wheels.${cap(w)}.TyrePressure`] ?? t.pressureIdeal ?? 25;
-    return [w, { stiffness: (t.stiffnessDeflated || 40000) + (t.stiffnessPerPsi || 0) * psi, damping: t.damping || 450 }];
-  }));
+  const tyres = Object.fromEntries(['front', 'rear'].map(w =>
+    [w, { stiffness: S.measures[w].stiffness, damping: comp[w].tyre.damping || 450 }]));
   SIM.sim = new BodySim(S.game, axles, { zf: L.zf, zr: L.zr }, { welded: $('#weld').checked, tyres });
   SIM.corners = Object.fromEntries(['front', 'rear'].map(w => [w,
     { 1: new Corner(S.axles[w].susp), [-1]: new Corner(S.axles[w].susp), rod: axles[w].rod }]));
@@ -370,8 +377,9 @@ function togglePush() {
   SIM.on = !SIM.on;
   $('#pushbtn').setAttribute('aria-pressed', String(SIM.on));
   view.mode = SIM.on ? 'push' : 'orbit';
-  $('#simbox').hidden = !SIM.on;
   $('#weldbox').hidden = !SIM.on;
+  $('#helpbtn').hidden = !SIM.on;
+  showHelp(SIM.on && localStorage.getItem('acr-car-lab-pushhelp') !== 'hidden');
   if (SIM.on) {
     buildSim();
     SIM.last = 0;
@@ -380,6 +388,7 @@ function togglePush() {
     cancelAnimationFrame(SIM.frame);
     SIM.sim = null;
     renderView();
+    renderReadout();
   }
 }
 
@@ -405,35 +414,67 @@ function simFrame(ts) {
     for (const c of snap.filter(x => x.w === w)) {
       const st = SIM.corners[w][c.side].solve(c.travel, SIM.corners[w].rod);
       states[c.side] = st;
-      heights[c.side] = M.tyre.radius + c.wheel - c.travel; // body frame: wheel centre less travel
+      heights[c.side] = M.loadedRadius + c.wheel - c.travel; // body frame: wheel centre less travel
       angles[c.side] = {
         toeOut: -deg(st.toeIn - ax.design.toeIn),
         camber: (S.current.values[`Wheels.${cap(w)}.Camber`] ?? 0) + deg(st.camber - ax.design.camber),
       };
     }
-    axles[w] = { axle: ax, m: M.m, tyre: M.tyre, disc: M.disc, states, heights, angles };
+    axles[w] = { axle: ax, m: M.m, tyre: M.tyre, disc: M.disc, loadedRadius: M.loadedRadius, states, heights, angles };
   }
   const s = SIM.sim.s;
   view.handForce = SIM.sim.grabForce();
   view.set({ car: S.game, axles, body: { y: s.y, p: s.p, r: s.r } });
+  renderReadout(snap, SIM.sim.arbForce);
+}
+
+/**
+ * The numbers in the top left of the 3D view: per corner, how far the suspension has moved from
+ * rest, what it holds, and the tyre's load and squash; the anti-roll bars' forces. At rest, from
+ * the static measurements; while pushing, live from the simulation.
+ */
+function renderReadout(snap, arb) {
+  const box = $('#readout');
+  if (!box) return;
+  if (!S.measures) { box.hidden = true; return; }
+  box.hidden = false;
+  if (!snap) {
+    snap = [];
+    for (const w of ['front', 'rear']) for (const side of [1, -1]) {
+      const M = S.measures[w], load = S.axles[w].load;
+      snap.push({ w, side, fromRest: 0, force: load, tyre: load + (S.axles[w].hub.Mass || 0) * 9.81, squash: M.squash });
+    }
+    arb = { front: 0, rear: 0 };
+  }
   const row = c => {
-    const base = S.measures[c.w].m.travel;
-    const d = (c.travel - base) * 1000; // compression +
+    const d = c.fromRest * 1000;
     const name = `${c.w === 'front' ? 'Front' : 'Rear'} ${c.side > 0 ? 'right' : 'left'}`;
-    const susp = Math.abs(d) < 0.05 ? 'at rest' : `${Math.abs(d).toFixed(1)} mm ${d > 0 ? 'in' : 'out'}`;
-    return h('tr', {}, h('th', {}, name), h('td', {}, susp),
-      h('td', {}, `${(c.force / 1000).toFixed(2)} kN`),
-      SIM.sim.welded ? null : h('td', {}, c.airborne ? h('span', { class: 'air' }, 'in the air') : `${(c.tyre / 1000).toFixed(2)} kN`));
+    const travel = Math.abs(d) < 0.5 ? 'at rest' : `${Math.abs(d).toFixed(0)} mm ${d > 0 ? 'compressed' : 'extended'}`;
+    return h('tr', {}, h('th', {}, name), h('td', {}, travel), h('td', {}, `${(c.force / 1000).toFixed(2)} kN`),
+      h('td', {}, c.airborne ? h('span', { class: 'air' }, 'in the air') : `${(c.tyre / 1000).toFixed(2)} kN, ${(c.squash * 1000).toFixed(1)} mm`));
   };
   const order = [['front', -1], ['front', 1], ['rear', -1], ['rear', 1]];
-  $('#simbox').replaceChildren(
-    h('p', { class: 'simhint' }, SIM.sim.welded
-      ? "Grab a dot over a wheel, or anywhere on the dashed centre line, and drag down to press or up to lift. Let go and it settles on this setup's springs and dampers. The wheels are welded to the ground."
-      : "Grab a dot over a wheel, or anywhere on the dashed centre line, and drag. The wheels sit on their tyres and can leave the ground: lift the car clear and let go to drop it."),
-    h('table', { class: 'simtable' },
-      h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Suspension'), h('th', {}, 'Holds'),
-        SIM.sim.welded ? null : h('th', {}, 'Tyre'))),
-      h('tbody', {}, ...order.map(([w, side]) => row(snap.find(c => c.w === w && c.side === side))))));
+  const kn = f => `${(Math.abs(f) / 1000).toFixed(2)} kN`;
+  box.replaceChildren(h('table', { class: 'simtable' },
+    h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Suspension'), h('th', {}, 'Spring holds'), h('th', {}, 'Tyre: load, squash'))),
+    h('tbody', {}, ...order.map(([w, side]) => row(snap.find(c => c.w === w && c.side === side))))),
+  h('p', { class: 'arbline' }, `Anti-roll bars: front ${kn(arb.front)}, rear ${kn(arb.rear)}`));
+}
+
+function showHelp(on) {
+  const help = $('#simhelp');
+  help.hidden = !on;
+  $('#helpbtn').setAttribute('aria-expanded', String(on));
+  help.replaceChildren(
+    h('p', {}, 'Grab a dot over a wheel, or anywhere on the dashed centre line, and drag: down presses, up lifts. Let go and the car settles on this setup\'s springs, bump stops, dampers and anti-roll bars.'),
+    h('p', {}, 'Wheels welded: the tyres squash but never leave the ground. Untick it to lift the car clear and drop it.'),
+    h('p', {}, 'Suspension: how far each corner has moved from where it rests. Spring holds: the force through spring and bump stops. Tyre: its load, and how much it is squashed flat.'));
+}
+
+function toggleHelp() {
+  const on = $('#simhelp').hidden;
+  localStorage.setItem('acr-car-lab-pushhelp', on ? 'shown' : 'hidden');
+  showHelp(on);
 }
 
 // ------------------------------------------------------------------ rendering
@@ -458,7 +499,10 @@ function layout() {
                 h('button', { type: 'button', id: 'pushbtn', class: 'pushbtn', 'aria-pressed': 'false', onclick: togglePush,
                   title: 'Press or lift the body by hand and watch the suspension work' }, 'Push / pull'))),
             h('div', { class: 'viewempty', id: 'viewempty' }),
-            h('div', { class: 'simbox', id: 'simbox', hidden: true }))),
+            h('div', { class: 'readout', id: 'readout', hidden: true }),
+            h('div', { class: 'simhelp', id: 'simhelp', hidden: true }),
+            h('button', { type: 'button', class: 'helpbtn', id: 'helpbtn', hidden: true, 'aria-expanded': 'false',
+              'aria-controls': 'simhelp', 'aria-label': 'How push and pull works', onclick: toggleHelp }, '?'))),
         h('section', { class: 'measures', id: 'measures' }),
         h('section', { class: 'editor', id: 'editor' }),
         h('section', { class: 'savebox', id: 'savebox' }))));
@@ -478,6 +522,7 @@ function renderAll() {
   if (!S.data) return;
   compute();
   renderStatus(); renderList(); renderMeasures(); renderEditor(); renderSave(); renderView();
+  if (!SIM.on) renderReadout();
 }
 
 function renderStatus() {
@@ -587,6 +632,8 @@ function measureRows() {
     both('Camber at ride height', w => `${M[w].m.camber.toFixed(2)}°`),
     both('Toe per wheel', toe, 'at ride height'),
     both('Tyre', w => h('span', {}, M[w].tyre.code, h('span', { class: 'dim' }, ` ${Math.round(M[w].tyre.width * 1000)} wide, ${Math.round(M[w].tyre.radius * 2000)} tall`))),
+    both('Tyre stiffness', w => h('span', {}, `${(M[w].stiffness / 1000).toFixed(0)} kN/m`,
+      h('span', { class: 'dim' }, ` squashed ${(M[w].squash * 1000).toFixed(1)} mm at rest`)), "the game's carcass rate plus a gain per psi"),
     both('Brake disc', w => M[w].disc ? `${Math.round(M[w].disc.diameter * 1000)} × ${Math.round(M[w].disc.thickness * 1000)} mm` : '—'),
   ];
   for (const w of ['front', 'rear']) {
@@ -681,7 +728,102 @@ function control(p) {
     disabled: dir > 0 ? v >= p.max : v <= p.min,
     onclick: e => { delete S.errors[p.id]; delete S.notes[p.id]; setValue(p.id, step(p, v, dir, e.shiftKey ? 10 : 1)); },
   }, label);
-  return h('span', { class: 'stepper' }, btn(-1, '−'), input, btn(1, '+'));
+  // where the value sits in the allowed range; the tick is the setup's own value
+  const pct = x => `${(Math.max(0, Math.min(1, (x - p.min) / (p.max - p.min || 1))) * 100).toFixed(2)}%`;
+  const bar = h('span', { class: 'rangebar', title: `${p.min} to ${p.max}${p.unit ? ' ' + p.unit : ''}. Click or drag to set.` },
+    h('span', { class: 'rangefill', style: `width:${pct(v)}` }),
+    base !== undefined && h('span', { class: 'rangebase', style: `left:${pct(base)}` }),
+    h('span', { class: 'rangepos', style: `left:${pct(v)}` }));
+  scrubbable(p, input, bar);
+  return h('span', { class: 'stepper' }, btn(-1, '−'), h('span', { class: 'numwrap' }, input, bar), btn(1, '+'));
+}
+
+/** A value kept in range and on the step grid. */
+function onGrid(p, raw) {
+  const c = check(p, Math.max(p.min, Math.min(p.max, raw)));
+  return c.ok ? c.value : raw;
+}
+
+/**
+ * Big changes fast. Drag left or right on the number to scrub through the whole range (300 px
+ * for all of it; Shift for a tenth of that); a click without a drag still lets you type. Click or
+ * drag on the bar under it to jump straight to that point of the range.
+ */
+function scrubbable(p, input, bar) {
+  let drag = null;
+  const start = (e, kind) => {
+    if (e.button !== 0) return;
+    drag = { kind, x0: e.clientX, v0: S.current.values[p.id], moving: kind === 'bar', id: e.pointerId };
+    if (kind === 'bar') {
+      e.preventDefault();
+      bar.setPointerCapture(e.pointerId);
+      document.body.classList.add('scrubbing');
+      move(e);
+    }
+  };
+  const move = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    if (drag.kind === 'number' && !drag.moving) {
+      if (Math.abs(e.clientX - drag.x0) < 4) return;
+      drag.moving = true;
+      input.setPointerCapture(e.pointerId);
+      input.blur();
+      window.getSelection()?.removeAllRanges();
+      document.body.classList.add('scrubbing');
+    }
+    e.preventDefault();
+    const span = p.max - p.min;
+    let raw;
+    if (drag.kind === 'bar') {
+      const r = bar.getBoundingClientRect();
+      raw = p.min + span * (e.clientX - r.left) / (r.width || 1);
+    } else {
+      raw = drag.v0 + (e.clientX - drag.x0) * span / 300 * (e.shiftKey ? 0.1 : 1);
+    }
+    setLive(p, onGrid(p, raw));
+  };
+  const end = e => {
+    if (!drag || e.pointerId !== drag.id) return;
+    const moved = drag.moving;
+    drag = null;
+    document.body.classList.remove('scrubbing');
+    if (moved) { delete S.errors[p.id]; delete S.notes[p.id]; renderAll(); }
+  };
+  input.addEventListener('pointerdown', e => start(e, 'number'));
+  // a click (not a drag) selects the number, so typing replaces it
+  input.addEventListener('focus', () => setTimeout(() => { if (document.activeElement === input) input.select(); }));
+  bar.addEventListener('pointerdown', e => start(e, 'bar'));
+  for (const el of [input, bar]) {
+    el.addEventListener('pointermove', move);
+    el.addEventListener('pointerup', end);
+    el.addEventListener('pointercancel', end);
+  }
+}
+
+let liveFrame = 0;
+/** Set a value while it is being dragged: this row now, the measurements and 3D once per frame. */
+function setLive(p, v) {
+  if (v === S.current.values[p.id]) return;
+  S.current.values = settle(S.data.params, { ...S.current.values, [p.id]: v });
+  S.saved = '';
+  const input = document.getElementById(`in-${p.id}`);
+  if (!input) return;
+  input.value = Number(v).toFixed(decimals(p.step));
+  const row = input.closest('.prow');
+  const f = `${(Math.max(0, Math.min(1, (v - p.min) / (p.max - p.min || 1))) * 100).toFixed(2)}%`;
+  row.querySelector('.rangefill').style.width = f;
+  row.querySelector('.rangepos').style.left = f;
+  row.classList.toggle('changed', v !== S.current.base[p.id]);
+  if (liveFrame) return;
+  liveFrame = requestAnimationFrame(() => {
+    liveFrame = 0;
+    compute();
+    renderMeasures();
+    renderView();
+    if (!SIM.on) renderReadout();
+    const hint = row.querySelector('.phint');
+    if (hint) hint.textContent = hintFor(p);
+  });
 }
 
 function renderEditor() {
@@ -758,7 +900,7 @@ function renderView() {
   }
   empty.hidden = true;
   view.set({ car: S.game, axles: Object.fromEntries(['front', 'rear'].map(w => [w,
-    { axle: S.axles[w], m: S.measures[w].m, tyre: S.measures[w].tyre, disc: S.measures[w].disc, toeStatic: 0 }])) });
+    { axle: S.axles[w], m: S.measures[w].m, tyre: S.measures[w].tyre, disc: S.measures[w].disc, loadedRadius: S.measures[w].loadedRadius }])) });
 }
 
 boot().catch(e => {

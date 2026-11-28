@@ -77,3 +77,13 @@ test('a rubber bump stop: nothing before contact, then progressively stiffer', a
   // a straight block of the same rubber is stiffer than the tapered one
   assert.ok(rubberForce({ ...stop, AreaReduction: 0 }, 0.005) > f[1]);
 });
+
+test('the damper: slow below the knee speed, fast above it, in both directions', async () => {
+  const { damperForce } = await import('../js/setups/dynamics.js');
+  const d = { slowBump: 4000, fastBump: 2000, slowRebound: 6000, fastRebound: 3000, kneeBump: 0.1, kneeRebound: 0.1 };
+  assert.equal(damperForce(0, d), 0);
+  assert.equal(damperForce(0.05, d), 200);
+  assert.equal(damperForce(0.2, d), 4000 * 0.1 + 2000 * 0.1);
+  assert.equal(damperForce(-0.05, d), -300);
+  assert.equal(damperForce(-0.3, d), -(6000 * 0.1 + 3000 * 0.2));
+});

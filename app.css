@@ -476,9 +476,6 @@ header:has(.tabs) .sub{margin-bottom:14px}
 .linkhelp code{font:11.5px "SF Mono",Menlo,Consolas,monospace}
 
 .viewctl .pushbtn[aria-pressed="true"]{color:var(--accent-text);border-color:var(--accent);background:var(--accent-wash)}
-.simbox{position:absolute;left:12px;bottom:10px;max-width:330px;font-size:11.5px;color:var(--muted-text);
-  background:var(--surface);border:1px solid var(--line);border-radius:2px;padding:8px 10px}
-.simbox[hidden]{display:none}
 .simhint{margin:0 0 6px}
 .simtable{border-collapse:collapse;font:11.5px "SF Mono",Menlo,Consolas,monospace;color:var(--fg)}
 .simtable th,.simtable td{padding:1px 8px 1px 0;text-align:left;font-weight:400}
@@ -486,3 +483,32 @@ header:has(.tabs) .sub{margin-bottom:14px}
 .simtable tbody th{color:var(--muted-text);font-family:-apple-system,"Segoe UI",sans-serif}
 .viewctl .weld[hidden]{display:none}
 .simtable .air{color:var(--accent-text)}
+
+/* the readout of the 3D view: top left, always there once the game files are read */
+.readout{position:absolute;left:10px;top:10px;font-size:11.5px;color:var(--muted-text);
+  background:var(--surface);border:1px solid var(--line);border-radius:2px;padding:6px 9px;pointer-events:none}
+.readout[hidden]{display:none}
+.readout .arbline{margin:4px 0 0;font:11px "SF Mono",Menlo,Consolas,monospace;color:var(--muted-text)}
+/* push and pull help: behind the ? in the bottom left */
+.simhelp{position:absolute;left:44px;bottom:10px;max-width:360px;font-size:12px;color:var(--fg);
+  background:var(--surface);border:1px solid var(--line);border-radius:2px;padding:8px 11px}
+.simhelp[hidden]{display:none}
+.simhelp p{margin:0 0 6px}
+.simhelp p:last-child{margin:0;color:var(--muted-text)}
+.helpbtn{position:absolute;left:10px;bottom:10px;width:26px;height:26px;border-radius:50%;padding:0;cursor:pointer;
+  font:600 13px -apple-system,"Segoe UI",sans-serif;color:var(--accent-text);background:var(--surface);
+  border:1px solid var(--accent-edge)}
+.helpbtn[hidden]{display:none}
+.helpbtn[aria-expanded="true"]{background:var(--accent-wash);border-color:var(--accent)}
+.helpbtn:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+
+/* the number fields: a range bar under the number, and dragging on the number scrubs */
+.numwrap{position:relative;display:inline-flex}
+.num{cursor:ew-resize}
+.num:focus{cursor:text}
+.rangebar{position:absolute;left:0;right:0;bottom:0;height:7px;cursor:pointer;touch-action:none}
+.rangebar::before{content:"";position:absolute;left:4px;right:4px;bottom:2px;height:2px;background:var(--line)}
+.rangefill{position:absolute;left:4px;bottom:2px;height:2px;background:var(--accent-edge);max-width:calc(100% - 8px)}
+.rangepos{position:absolute;bottom:0;width:2px;height:6px;margin-left:3px;background:var(--accent);transform:translateX(-1px)}
+.rangebase{position:absolute;bottom:1px;width:1px;height:4px;margin-left:4px;background:var(--muted-text)}
+body.scrubbing,body.scrubbing *{cursor:ew-resize !important;user-select:none}

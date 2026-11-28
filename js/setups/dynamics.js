@@ -90,9 +90,10 @@ export class BodySim {
    * at the origin); opts: { welded, tyres: { front: { stiffness, damping }, rear } }.
    * Starts at rest, where the static travels balance the weight.
    *
-   * Welded: the wheel centres stay put. Not welded: each wheel is its hub's mass on its tyre,
-   * a spring with the tyre's own damping that pushes but never pulls, so the car can be lifted off
-   * the ground and dropped.
+   * Each wheel is its hub's mass on its tyre: a spring (the game's vertical stiffness at the
+   * setup's pressure) with the tyre's own damping, so the tyres squash under load. Welded: the
+   * tyre also pulls, so the wheels never leave the ground. Not welded: it only pushes, so the car
+   * can be lifted off the ground and dropped.
    */
   constructor(car, axles, pos, opts = {}) {
     this.axles = axles;
@@ -117,17 +118,22 @@ export class BodySim {
     this.grabK = (this.mass + this.corners.reduce((a, c) => a + c.m, 0)) * G / 0.08; // full weight at 8 cm
     this.grabC = 2 * Math.sqrt(this.grabK * this.mass / 3);
     this.grabMax = 3 * (this.mass + this.corners.reduce((a, c) => a + c.m, 0)) * G;
+    this.arbForce = { front: 0, rear: 0 };
+    // the tables are a millimetre apart: let the car find its own rest on them, and measure from there
+    for (let i = 0; i < 15; i++) this.advance(0.2);
+    for (const c of this.corners) { c.rest = this.travel(c); c.restU = c.u; }
+    const s = this.s; s.vy = s.vp = s.vr = 0;
+    for (const c of this.corners) c.v = 0;
   }
 
   bodyAt(x, z) { return this.s.y + this.s.p * z + this.s.r * x; }
   bodySpeedAt(x, z) { return this.s.vy + this.s.vp * z + this.s.vr * x; }
   travel(c) { return c.ax.staticTravel - (this.bodyAt(c.x, c.z) - c.u); }
   speed(c) { return -(this.bodySpeedAt(c.x, c.z) - c.v); }
-  /** Tyre force on the wheel (N, up): zero once the wheel is off the ground. */
+  /** Tyre force on the wheel (N, up). Not welded: zero once the wheel is off the ground. */
   tyreForce(c) {
-    const squash = c.squash0 - c.u;
-    if (squash <= 0) return 0;
-    return Math.max(0, c.tyre.stiffness * squash - c.tyre.damping * c.v);
+    const f = c.tyre.stiffness * (c.squash0 - c.u) - c.tyre.damping * c.v;
+    return this.welded ? f : (c.squash0 - c.u <= 0 ? 0 : Math.max(0, f));
   }
 
   forces() {
@@ -138,6 +144,7 @@ export class BodySim {
       const d = this.travel(this.corners[i]) - this.travel(this.corners[j]);
       const f = this.axles[w].arb * d;
       F[i] += f; F[j] -= f;
+      this.arbForce[w] = f;
     }
     return F;
   }
@@ -156,12 +163,10 @@ export class BodySim {
     let fy = -this.weight, mp = 0, mr = 0;
     this.corners.forEach((c, i) => { fy += F[i]; mp += F[i] * c.z; mr += F[i] * c.x; });
     if (p) { const f = this.grabForce(); fy += f; mp += f * p.z; mr += f * p.x; }
-    if (!this.welded) {
-      this.corners.forEach((c, i) => {
-        c.v += ((this.tyreForce(c) - F[i]) / c.m - G) * dt;
-        c.u += c.v * dt;
-      });
-    }
+    this.corners.forEach((c, i) => {
+      c.v += ((this.tyreForce(c) - F[i]) / c.m - G) * dt;
+      c.u += c.v * dt;
+    });
     const s = this.s;
     s.vy += (fy / this.mass) * dt; s.vp += (mp / this.Ip) * dt; s.vr += (mr / this.Ir) * dt;
     s.y += s.vy * dt; s.p += s.vp * dt; s.r += s.vr * dt;
@@ -185,10 +190,15 @@ export class BodySim {
       && this.corners.every(c => Math.abs(c.v) < 2e-4);
   }
 
-  /** Per corner: travel, wheel lift, the force it holds and whether its tyre touches the ground. */
+  /**
+   * Per corner: travel and its change from rest (compression +), the wheel's lift, the force the
+   * suspension holds, the tyre's load and squash, whether it is off the ground.
+   */
   snapshot() {
     const F = this.forces();
-    return this.corners.map((c, i) => ({ w: c.w, side: c.side, travel: this.travel(c), force: F[i],
-      wheel: c.u, tyre: this.welded ? null : this.tyreForce(c), airborne: !this.welded && c.u >= c.squash0 }));
+    return this.corners.map((c, i) => ({ w: c.w, side: c.side, travel: this.travel(c),
+      fromRest: this.travel(c) - c.rest, force: F[i], wheel: c.u,
+      tyre: this.tyreForce(c), squash: Math.max(0, c.squash0 - c.u),
+      airborne: !this.welded && c.u >= c.squash0 }));
   }
 }
