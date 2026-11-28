@@ -508,29 +508,55 @@ function renderReadout(snap, arb) {
 /** Pin the 3D view to the top of the window while the page scrolls under it. */
 function setFloat(on) {
   $('.viewer').classList.toggle('floating', on);
-  fitFloat();
+  sizeView();
   requestAnimationFrame(() => view?.draw());
 }
 
+let viewHeight = null; // the height dragged with the bar under the view (px); null: the default
+const defaultViewHeight = () => Math.min(innerWidth * 0.56, 460);
+
 /**
- * Keep the floating view inside what is actually on screen. Sticky positioning pins it to the top
- * of the page's layout, but when the page is zoomed in (pinch or touch) the visible part can sit
- * lower than that and be smaller, so the view follows the visible area's top and fits its height.
+ * The view's height: the default, or taller if dragged. Floating, it also has to fit what is on
+ * screen: sticky positioning pins it to the top of the page's layout, but when the page is zoomed
+ * in (pinch or touch) the visible part can sit lower and be smaller, so the view follows the
+ * visible area's top, and gets shorter only if it would not fit.
  */
-function fitFloat() {
+function sizeView() {
   const viewer = $('.viewer'), canvas = $('#view');
   if (!viewer || !canvas) return;
   const vv = window.visualViewport;
-  if (!viewer.classList.contains('floating') || !vv) {
-    viewer.style.top = '';
-    canvas.style.height = '';
-    return;
-  }
-  viewer.style.top = `${Math.max(0, Math.round(vv.offsetTop))}px`;
-  canvas.style.height = `${Math.round(Math.min(400, vv.height * 0.44))}px`;
+  const floating = viewer.classList.contains('floating');
+  viewer.style.top = floating && vv ? `${Math.max(0, Math.round(vv.offsetTop))}px` : '';
+  let height = Math.max(defaultViewHeight(), viewHeight ?? 0);
+  if (floating) height = Math.min(height, (vv?.height ?? innerHeight) * 0.75);
+  canvas.style.height = `${Math.round(height)}px`;
 }
-window.visualViewport?.addEventListener('resize', fitFloat);
-window.visualViewport?.addEventListener('scroll', fitFloat);
+window.visualViewport?.addEventListener('resize', sizeView);
+window.visualViewport?.addEventListener('scroll', sizeView);
+window.addEventListener('resize', sizeView);
+
+/** The bar under the view: drag to make the view taller (never shorter than the default). */
+function resizeBar() {
+  const bar = h('div', { class: 'vresize', role: 'separator', 'aria-orientation': 'horizontal',
+    title: 'Drag to resize the view. Double-click: back to the default size.' });
+  bar.addEventListener('pointerdown', e => {
+    if (e.button !== 0) return;
+    e.preventDefault();
+    bar.setPointerCapture(e.pointerId);
+    const y0 = e.clientY, h0 = $('#view').getBoundingClientRect().height;
+    document.body.classList.add('vresizing');
+    const move = ev => { viewHeight = Math.max(defaultViewHeight(), Math.min(innerHeight * 2, h0 + ev.clientY - y0)); sizeView(); };
+    const up = () => {
+      bar.removeEventListener('pointermove', move);
+      document.body.classList.remove('vresizing');
+    };
+    bar.addEventListener('pointermove', move);
+    bar.addEventListener('pointerup', up, { once: true });
+    bar.addEventListener('pointercancel', up, { once: true });
+  });
+  bar.addEventListener('dblclick', () => { viewHeight = null; sizeView(); });
+  return bar;
+}
 
 function showHelp(on) {
   const help = $('#simhelp');
@@ -582,9 +608,11 @@ function layout() {
             h('div', { class: 'simhelp', id: 'simhelp', hidden: true }),
             h('div', { class: 'warnbox', id: 'warnbox', hidden: true, role: 'status' }),
             h('button', { type: 'button', class: 'helpbtn', id: 'helpbtn', hidden: true, 'aria-expanded': 'false',
-              'aria-controls': 'simhelp', 'aria-label': 'How the 3D view works', onclick: toggleHelp }, '?'))),
+              'aria-controls': 'simhelp', 'aria-label': 'How the 3D view works', onclick: toggleHelp }, '?'),
+            resizeBar())),
         h('section', { class: 'measures', id: 'measures' }),
         h('section', { class: 'editor', id: 'editor' }))));
+  sizeView();
   const listOpen = localStorage.getItem('acr-car-lab-setlist') !== 'closed';
   $('#grid').classList.toggle('collapsed', !listOpen);
   view = new View3D($('#view'));
