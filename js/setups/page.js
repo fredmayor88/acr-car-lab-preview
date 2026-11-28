@@ -31,6 +31,7 @@ const S = {
   compound: null,
   notes: {}, errors: {},
   saved: '',
+  saveName: null, // what is typed in the name box; null: the default name for the setup shown
 };
 
 const h = (tag, attrs = {}, ...kids) => {
@@ -275,16 +276,16 @@ function download(bytes, name) {
 
 async function saveToGame() {
   const name = $('#save-name').value.trim();
-  const track = $('#save-track').value;
-  const surface = $('#save-surface').value;
+  const { track, surface } = saveTarget();
   const msg = $('#save-msg');
   if (DEV) return say(msg, 'Development mode reads the save file but never writes it.', true);
   const bad = problems(S.data.params, S.current.values);
   if (!name) return say(msg, 'Give the setup a name.', true);
-  if (S.saveMode === 'folder' && !$('#save-closed').checked) {
-    return say(msg, 'Close the game first, then tick the box: the game rewrites this file when it exits.', true);
-  }
   if (bad.length) return say(msg, `Fix ${bad.length} value${bad.length > 1 ? 's' : ''} first.`, true);
+  if (!track) return say(msg, 'Not saved: there is no stage to save it for yet. Save one setup in the game first.', true);
+  if (S.saveMode === 'folder' && !confirm('Is the game closed?')) {
+    return say(msg, 'Close the game first: the game rewrites this file when it exits.', true);
+  }
   try {
     // straight into the game: re-read, the file may have changed since it was listed
     const base = S.saveMode === 'folder' ? parseSave(await F.readSave(S.saveDir)) : S.save;
@@ -309,6 +310,20 @@ async function saveToGame() {
   } catch (e) {
     say(msg, `Not saved: ${e.message}`, true);
   }
+}
+
+/**
+ * Which stage and surface a new setup is saved for: those of the setup being edited; for a game
+ * default, the stage of the most recent setup in the save file and the default's surface.
+ */
+function saveTarget() {
+  const latest = S.save ? listSetups(S.save).sort((a, b) => b.time - a.time)[0] : null;
+  const recent = [...S.mine].sort((a, b) => b.time - a.time)[0] ?? latest;
+  return { track: S.current?.track ?? recent?.track ?? null, surface: S.current?.surface ?? null };
+}
+
+function defaultSaveName() {
+  return S.current.kind === 'save' ? `${S.current.name} (edited)` : `Car Lab ${S.current.name}`;
 }
 
 function cmpVersion(a, b) {
@@ -336,7 +351,7 @@ function pick(src) {
   }
   S.current = { ...src, name, values, base: { ...values }, surface, track, version, index };
   S.compound = S.data.defaultCompound[surface] ?? (surface === 'Snow' ? 'FullSnow' : S.data.compounds[0].id);
-  S.notes = {}; S.errors = {}; S.saved = '';
+  S.notes = {}; S.errors = {}; S.saved = ''; S.saveName = null;
   renderAll();
 }
 
@@ -384,6 +399,7 @@ function buildSim() {
   const tyres = Object.fromEntries(['front', 'rear'].map(w =>
     [w, { stiffness: S.measures[w].stiffness, damping: comp[w].tyre.damping || 450 }]));
   SIM.sim = new BodySim(S.game, axles, { zf: L.zf, zr: L.zr }, { welded: $('#weld').checked, tyres });
+  SIM.sim.dampers = !$('#nodamp').checked;
   SIM.corners = Object.fromEntries(['front', 'rear'].map(w => [w,
     { 1: new Corner(S.axles[w].susp), [-1]: new Corner(S.axles[w].susp), rod: axles[w].rod }]));
   SIM.values = S.current.values;
@@ -555,17 +571,21 @@ function layout() {
               h('div', { class: 'viewrow' },
                 h('label', { class: 'exag weld', id: 'weldbox', hidden: true },
                   h('input', { type: 'checkbox', id: 'weld', checked: true }), 'Wheels welded'),
+                h('label', { class: 'exag', id: 'dampbox', hidden: true },
+                  h('input', { type: 'checkbox', id: 'nodamp', onchange: e => {
+                    if (SIM.sim) { SIM.sim.dampers = !e.target.checked; SIM.dirty = true; }
+                  } }), 'Dampers off'),
                 h('label', { class: 'exag' },
                   h('input', { type: 'checkbox', id: 'float', checked: localStorage.getItem('acr-car-lab-float') === 'on',
                     onchange: e => setFloat(e.target.checked) }), 'Float on top'))),
             h('div', { class: 'viewempty', id: 'viewempty' }),
             h('div', { class: 'readout', id: 'readout', hidden: true }),
             h('div', { class: 'simhelp', id: 'simhelp', hidden: true }),
+            h('div', { class: 'warnbox', id: 'warnbox', hidden: true, role: 'status' }),
             h('button', { type: 'button', class: 'helpbtn', id: 'helpbtn', hidden: true, 'aria-expanded': 'false',
               'aria-controls': 'simhelp', 'aria-label': 'How the 3D view works', onclick: toggleHelp }, '?'))),
         h('section', { class: 'measures', id: 'measures' }),
-        h('section', { class: 'editor', id: 'editor' }),
-        h('section', { class: 'savebox', id: 'savebox' }))));
+        h('section', { class: 'editor', id: 'editor' }))));
   setFloat(localStorage.getItem('acr-car-lab-float') === 'on');
   const listOpen = localStorage.getItem('acr-car-lab-setlist') !== 'closed';
   $('#grid').classList.toggle('collapsed', !listOpen);
@@ -582,10 +602,11 @@ let view;
 function renderAll() {
   if (!S.data) return;
   compute();
-  renderStatus(); renderList(); renderMeasures(); renderEditor(); renderSave(); renderView();
+  renderStatus(); renderList(); renderMeasures(); renderEditor(); renderWarnings(); renderView();
   if (!simCurrent()) renderReadout();
   if (S.measures) {
     $('#weldbox').hidden = false;
+    $('#dampbox').hidden = false;
     $('#helpbtn').hidden = false;
     startSim();
   }
@@ -627,7 +648,17 @@ function renderStatus() {
       : [h('span', { class: 'ok' }, '●'), fileLine, !DEV && h('button', { type: 'button', class: 'linkbtn', onclick: openSaveFile }, 'Open again'), !DEV && linkHelp],
     error: [openBtn('Open save file'), h('span', { class: 'bad' }, S.saveError), linkHelp],
   }[S.saveStatus];
-  el.replaceChildren(h('div', { class: 'conn' }, ...g.filter(Boolean)), h('div', { class: 'conn' }, ...s.filter(Boolean)));
+  const saveAs = S.saveStatus === 'ready' && S.current && h('span', { class: 'saveas' },
+    h('input', { id: 'save-name', type: 'text', maxlength: 40, 'aria-label': 'Name of the new setup',
+      value: S.saveName ?? defaultSaveName(), oninput: e => { S.saveName = e.target.value; } }),
+    h('button', { type: 'button', class: 'act', onclick: saveToGame }, 'Save setup as'),
+    tip(...(S.saveMode === 'folder'
+      ? ['Adds this setup to your save file as a new one; nothing already there changes. A copy of the file goes to SaveGames\\' + F.BACKUP_DIR + ' first.']
+      : ['Downloads your save file with this setup added as a new one; nothing already there changes. Then, with the game closed, you swap it in for the old one and keep the old one as your backup.',
+        'Played since you opened the file? Open it again first, or those changes are not in the download.']),
+      saveTarget().track ? `It is saved for ${saveTarget().track}.` : ''),
+    h('span', { class: 'savemsg' + (S.saved ? ' good' : ''), id: 'save-msg', role: 'status' }, S.saved));
+  el.replaceChildren(h('div', { class: 'conn' }, ...g.filter(Boolean)), h('div', { class: 'conn' }, ...s.filter(Boolean), saveAs));
 }
 
 function renderList() {
@@ -657,9 +688,78 @@ function renderList() {
         : h('p', { class: 'hint' }, 'Open your save file above to list them.')));
 }
 
+// ------------------------------------------------------------------ tooltips and warnings
+
+const TIPS = {
+  bump: [
+    'A rubber block on the damper. When the suspension compresses far enough it hits the rubber, which pushes back harder the more it is squashed, so the suspension never hits metal.',
+    [h('b', {}, '… mm of wheel travel free:'), ' how far the wheel can still go up from ride height before it touches the rubber.'],
+    [h('b', {}, 'Touching, carries …% of the weight:'), ' the car already sits on the rubber at rest. Over bumps that corner is much stiffer than its spring alone.'],
+  ],
+  droop: [
+    'The limit on how far the suspension can extend, for example a wheel hanging in a dip or lifted off the ground. The row only appears when an axle reaches it at rest.',
+    [h('b', {}, 'Topped out, pulls down … N:'), ' the spring pushes up harder than the car weighs, so the suspension sits fully extended and the stop holds the body down with that force. That wheel cannot drop any further into a dip.'],
+  ],
+  wheelRate: ['How stiff the suspension is at the wheel: the force needed to push the wheel up, per metre. It is lower than the spring\'s own rate because the spring is mounted closer to the pivot than the wheel. This is what the tyre and the road feel.'],
+  motionRatio: ['How far the spring moves for each millimetre of wheel movement. 0.58 means 5.8 mm of spring for 10 mm of wheel. Wheel rate = spring rate × motion ratio², so a low ratio softens a stiff spring a lot.'],
+  frequency: ['How many times per second the car would bounce on that axle\'s springs, without the dampers. Higher means a firmer, busier ride; lower means softer, with more body movement.'],
+};
+const APPROX = 'This is an approximation: if the car drives fine, don\'t worry about it.';
+
+/** A small "?" that shows `lines` (strings or arrays of nodes, one paragraph each) on hover or focus. */
+function tip(...lines) {
+  const btn = h('button', { type: 'button', class: 'qtip', 'aria-label': 'What is this?' }, '?');
+  const paras = lines.filter(Boolean);
+  const show = () => {
+    let box = document.getElementById('tipbox');
+    if (!box) { box = h('div', { id: 'tipbox', class: 'tipbox', role: 'tooltip' }); document.body.append(box); }
+    box.replaceChildren(...paras.map(l => h('p', {}, ...[].concat(l).map(x => (typeof x === 'string' ? x : x.cloneNode(true))))));
+    box.hidden = false;
+    const r = btn.getBoundingClientRect();
+    const w = box.offsetWidth, hh = box.offsetHeight;
+    const left = Math.max(8, Math.min(innerWidth - w - 8, r.left));
+    const below = r.bottom + 6 + hh < innerHeight;
+    box.style.left = `${left}px`;
+    box.style.top = `${below ? r.bottom + 6 : Math.max(8, r.top - hh - 6)}px`;
+  };
+  const hide = () => { const box = document.getElementById('tipbox'); if (box) box.hidden = true; };
+  btn.addEventListener('mouseenter', show);
+  btn.addEventListener('focus', show);
+  btn.addEventListener('mouseleave', () => { if (document.activeElement !== btn) hide(); });
+  btn.addEventListener('blur', hide);
+  btn.addEventListener('click', show); // touch: a tap shows it
+  return btn;
+}
+
+/** The axles sitting on a stop at rest: [{ text }]. */
+function stopWarnings() {
+  const M = S.measures;
+  if (!M) return [];
+  const out = [];
+  for (const w of ['front', 'rear']) {
+    const m = M[w].m;
+    if (m.bump?.compression > 0) out.push(`${cap(w)} sits on its bump stop: ${Math.round(m.bump.share * 100)}% of the weight`);
+    if (m.droop?.compression > 0) out.push(`${cap(w)} topped out on its droop stop`);
+  }
+  return out;
+}
+
+/** Bottom right of the 3D view: every warning about this setup, or nothing. */
+function renderWarnings() {
+  const box = $('#warnbox');
+  if (!box || !S.current) return;
+  const label = new Map(S.data.params.map(p => [p.id, p.label]));
+  const stops = stopWarnings();
+  const values = problems(S.data.params, S.current.values).map(x => `${label.get(x.id) ?? x.id}: not a legal value`);
+  const lines = [...stops, ...values];
+  box.hidden = !lines.length;
+  box.replaceChildren(...lines.map(t => h('p', {}, t)), ...(stops.length ? [h('p', { class: 'approx' }, APPROX)] : []));
+}
+
 function measureRows() {
   const M = S.measures;
-  const both = (label, fn, note) => h('tr', {}, h('th', {}, label, note && h('span', { class: 'mnote' }, note)), h('td', {}, fn('front')), h('td', {}, fn('rear')));
+  const both = (label, fn, note, help) => h('tr', {},
+    h('th', {}, label, help && tip(...help), note && h('span', { class: 'mnote' }, note)), h('td', {}, fn('front')), h('td', {}, fn('rear')));
   const rake = M.rear.m.rideHeight - M.front.m.rideHeight;
   const toe = w => {
     const t = M[w].m.toeOut;
@@ -675,8 +775,7 @@ function measureRows() {
       return h('span', { class: 'bad' }, `touching: carries ${Math.round(b.share * 100)}% of the weight`,
         h('span', { class: 'dim' }, ` ${Math.round(b.force)} N, ${(b.compression * 1000).toFixed(1)} mm into the rubber`));
     }
-    return h('span', {}, `${Math.round(b.freeAtWheel * 1000)} mm of wheel travel free`,
-      h('span', { class: 'dim' }, ` ${Math.round(b.free * 1000)} mm on the damper`));
+    return `${Math.round(b.freeAtWheel * 1000)} mm of wheel travel free`;
   };
   const def = S.data.setups.find(x => x.surface === 'Tarmac');
   const defNote = def ? `${def.name}: ring ${S.axles.front.ring0.toFixed(3)} / ${S.axles.rear.ring0.toFixed(3)} m, ` +
@@ -685,16 +784,16 @@ function measureRows() {
     both('Ride height', w => mm(M[w].m.rideHeight), 'estimated'),
     both('Change from the default setup', w => `${signed(M[w].m.rideChange * 1000)} mm`, defNote),
     h('tr', {}, h('th', {}, 'Rake', h('span', { class: 'mnote' }, 'rear minus front')), h('td', { colspan: 2 }, `${signed(rake * 1000)} mm`)),
-    both('Bump stop', stopCell, 'rubber on the damper, from the game files'),
+    both('Bump stop', stopCell, 'rubber on the damper, from the game files', TIPS.bump),
     both('Wheel rate', w => touching(w)
       ? h('span', {}, `${kn(M[w].m.wheelRate)} with the bump stop`, h('span', { class: 'dim' }, ` spring alone ${kn(M[w].m.springRate)}`))
-      : kn(M[w].m.springRate), 'spring × motion ratio²'),
-    both('Motion ratio', w => M[w].m.motionRatio.toFixed(2)),
+      : kn(M[w].m.springRate), 'spring × motion ratio²', TIPS.wheelRate),
+    both('Motion ratio', w => M[w].m.motionRatio.toFixed(2), null, TIPS.motionRatio),
     both('Ride frequency', w => {
       const spring = Math.sqrt(M[w].m.springRate / S.axles[w].sprungMass) / (2 * Math.PI);
       return touching(w) ? h('span', {}, `${M[w].m.frequency.toFixed(2)} Hz with the bump stop`, h('span', { class: 'dim' }, ` spring alone ${spring.toFixed(2)} Hz`))
         : `${spring.toFixed(2)} Hz`;
-    }),
+    }, null, TIPS.frequency),
     both('Camber at ride height', w => `${M[w].m.camber.toFixed(2)}°`),
     both('Toe per wheel', toe, 'at ride height'),
     both('Tyre', w => h('span', {}, M[w].tyre.code, h('span', { class: 'dim' }, ` ${Math.round(M[w].tyre.width * 1000)} wide, ${Math.round(M[w].tyre.radius * 2000)} tall`))),
@@ -705,7 +804,7 @@ function measureRows() {
   for (const w of ['front', 'rear']) {
     const d = M[w].m.droop;
     if (d && d.compression > 0) {
-      rows.splice(4, 0, both('Droop stop', x => (x === w ? h('span', { class: 'bad' }, `topped out: pulls down ${Math.round(d.force)} N`) : '—')));
+      rows.splice(4, 0, both('Droop stop', x => (x === w ? h('span', { class: 'bad' }, `topped out: pulls down ${Math.round(d.force)} N`) : '—'), null, TIPS.droop));
     }
   }
   return rows;
@@ -730,6 +829,7 @@ function renderMeasures() {
     h('p', { class: 'cap' }, 'Worked out from the car\'s geometry in your game files. ', h('b', {}, 'Ride height is estimated'),
       ': it assumes the car sits at its design position on the default setup. Changes follow from the geometry, and the bump stops from their rubber data.'),
     ...warn,
+    ...(stopWarnings().length ? [h('p', { class: 'cap' }, APPROX)] : []),
     h('div', { class: 'mwrap' },
       h('table', { class: 'mtable' },
         h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Front'), h('th', {}, 'Rear'))),
@@ -923,35 +1023,6 @@ function renderEditor() {
       ' Type a value or use − and + (Shift for ten steps, arrow keys in a field).')),
     ...sections.map(s => h('div', { class: 'psection' }, h('h3', {}, s.name), ...s.rows)));
   if (focused) document.getElementById(focused)?.focus();
-}
-
-function renderSave() {
-  const el = $('#savebox');
-  if (!S.current) return;
-  if (S.saveStatus !== 'ready') {
-    el.replaceChildren(h('h2', {}, 'Save into the game'), h('p', { class: 'cap' }, 'Open your save file above to save this setup into the game.'));
-    return;
-  }
-  const tracks = [...new Set(listSetups(S.save).map(s => s.track))].sort();
-  const track = S.current.track ?? S.mine[0]?.track ?? tracks[0];
-  const surfaces = ['Tarmac', 'Gravel', 'Snow'];
-  el.replaceChildren(
-    h('h2', {}, 'Save into the game'),
-    S.saveMode === 'folder'
-      ? h('p', { class: 'cap' }, 'Adds this setup to your save file as a new one; nothing already there changes. A copy of the file goes to SaveGames\\', F.BACKUP_DIR, ' first.')
-      : h('p', { class: 'cap' }, 'Downloads your save file with this setup added as a new one; nothing already there changes. Then, with the game closed, you swap it in for the old one and keep the old one as your backup. ',
-        h('b', {}, 'Played since you opened the file?'), ' Open it again first, or those changes are not in the download.'),
-    h('div', { class: 'saverow' },
-      h('div', { class: 'ctl' }, h('label', { for: 'save-name' }, 'Name'),
-        h('input', { id: 'save-name', type: 'text', maxlength: 40, value: S.current.kind === 'save' ? `${S.current.name} (edited)` : `Car Lab ${S.current.name}` })),
-      h('div', { class: 'ctl' }, h('label', { for: 'save-track' }, 'Stage'),
-        h('select', { id: 'save-track' }, ...tracks.map(t => h('option', { value: t, selected: t === track }, t)))),
-      h('div', { class: 'ctl' }, h('label', { for: 'save-surface' }, 'Surface'),
-        h('select', { id: 'save-surface' }, h('option', { value: '' }, 'Any'),
-          ...surfaces.map(s => h('option', { value: s, selected: s === S.current.surface }, s))))),
-    S.saveMode === 'folder' && h('label', { class: 'closed' }, h('input', { type: 'checkbox', id: 'save-closed' }), 'The game is closed'),
-    h('button', { type: 'button', class: 'act big', onclick: saveToGame }, S.saveMode === 'folder' ? 'Save into the game' : 'Download the updated save file'),
-    h('p', { class: 'savemsg' + (S.saved ? ' good' : ''), id: 'save-msg', role: 'status' }, S.saved));
 }
 
 function renderView() {

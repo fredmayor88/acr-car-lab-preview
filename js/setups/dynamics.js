@@ -73,12 +73,13 @@ export class AxleSim {
   }
 
   /** Force at the wheel pushing the body up (N), at travel t (bump +) moving at speed v (bump +). */
-  force(t, v) {
+  force(t, v, dampers = true) {
     const a = this.axle;
     const spring = Math.max(0, this.k * (a.freeLength + this.ring - this.len.spring(t)));
     let F = spring * this.mr.spring(t);
     if (this.len.up) F += this.stopUp(a.stops.up.length0 - a.stops.up.gap - this.len.up(t)) * this.mr.up(t);
     if (this.len.down) F -= this.stopDown(this.len.down(t) - (a.stops.down.length0 + a.stops.down.gap)) * this.mr.down(t);
+    if (!dampers) return F;
     const mrD = this.mr.damper(t);
     return F + damperForce(v * mrD, this.damper) * mrD;
   }
@@ -115,6 +116,7 @@ export class BodySim {
     this.s = { y: 0, p: 0, r: 0, vy: 0, vp: 0, vr: 0 };
     this.push = null; // { x, z, target } : the grabbed point is pulled towards `target` (body up +)
     this.weight = this.mass * G;
+    this.dampers = true; // false: the suspension dampers left out (the tyres keep their own damping)
     this.grabK = (this.mass + this.corners.reduce((a, c) => a + c.m, 0)) * G / 0.08; // full weight at 8 cm
     this.grabC = 2 * Math.sqrt(this.grabK * this.mass / 3);
     this.grabMax = 3 * (this.mass + this.corners.reduce((a, c) => a + c.m, 0)) * G;
@@ -137,7 +139,7 @@ export class BodySim {
   }
 
   forces() {
-    const F = this.corners.map(c => c.ax.force(this.travel(c), this.speed(c)));
+    const F = this.corners.map(c => c.ax.force(this.travel(c), this.speed(c), this.dampers));
     // anti-roll bars: the more compressed side gets pushed up, the other pulled down
     for (const w of ['front', 'rear']) {
       const [i, j] = this.corners.map((c, k) => (c.w === w ? k : -1)).filter(k => k >= 0);

@@ -34,18 +34,24 @@ factor is fitted, not read — see below.
   grip, body flex, large angles. The numbers in the top left (each corner's travel from rest, the
   force through spring and stops, the tyre's load and squash, the anti-roll bars) are always
   there; the ride heights sit outboard of the tyres on the side facing the camera; the help is
-  behind the **?** in the bottom left. **Float on top** pins the 3D view to the top of the window
-  while the editor scrolls under it.
+  behind the **?** in the bottom left. **Dampers off** leaves the suspension dampers out (the
+  tyres keep their own damping), to see the springs alone. **Float on top** pins the 3D view to
+  the top of the window (and to the visible part when zoomed) while the editor scrolls under it.
+  Warnings sit in the bottom right: an axle resting on its bump or droop stop, and values that are
+  not legal.
 - **Number fields:** a bar under each number shows where it sits in the allowed range, with a tick
   at the setup's own value. Drag left or right on the number to scrub the whole range (Shift for
   fine), or click or drag on the bar; a plain click selects the number for typing.
 - **Measurements:** ride height (estimated), change from the car's default, rake, motion ratio,
-  wheel rate, ride frequency, camber and toe at ride height, tyre and disc sizes.
+  wheel rate, ride frequency, camber and toe at ride height, tyre and disc sizes. A **?** beside
+  bump stop, droop stop, wheel rate, motion ratio and ride frequency explains them on hover.
 - **Editor:** every setup value, by − / + (Shift: ten steps), arrow keys, or typing. Values are
   checked against the car's legal range and step; options that depend on another choice (disc,
   then calipers, then pads) follow it.
-- **Save into the game:** adds the setup to `CarSetupsDataSaveSlot.sav` as a new entry; nothing
-  already in the file changes. By default the page downloads the updated file, for the player to
+- **Save setup as:** a name box and button on the right of the save-file line, once the save file
+  is open. The setup is saved for the stage of the setup being edited (for a game default, the
+  stage of the most recent setup in the file) and its surface. It adds the setup to
+  `CarSetupsDataSaveSlot.sav` as a new entry; nothing already in the file changes. By default the page downloads the updated file, for the player to
   swap in with the game closed, keeping the old one as the backup. With a folder link (below) it
   writes straight into the game instead, after a copy goes to `SaveGames\CarLabBackups\`.
 

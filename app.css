@@ -519,3 +519,30 @@ body.scrubbing,body.scrubbing *{cursor:ew-resize !important;user-select:none}
 .viewer.floating{position:sticky;top:0;z-index:5;background:var(--bg);padding-top:6px;
   box-shadow:0 8px 14px -10px rgba(0,0,0,.45)}
 .viewer.floating #view{height:min(44vh,400px)}
+
+/* the "?" beside a measurement, and the tooltip it shows */
+.qtip{display:inline-flex;align-items:center;justify-content:center;width:15px;height:15px;margin:0 0 0 6px;padding:0;
+  border:1px solid var(--line);border-radius:50%;background:none;color:var(--muted-text);font:600 10px/1 inherit;
+  cursor:help;vertical-align:1px}
+.qtip:hover,.qtip:focus-visible{color:var(--accent-text);border-color:var(--accent-edge);outline:none}
+.tipbox{position:fixed;z-index:50;max-width:340px;padding:10px 12px;background:var(--bg);border:1px solid var(--line);
+  border-radius:3px;font-size:12.5px;line-height:1.45;color:var(--fg);box-shadow:0 6px 18px rgba(0,0,0,.35);pointer-events:none}
+.tipbox[hidden]{display:none}
+.tipbox p{margin:0 0 6px}
+.tipbox p:last-child{margin:0}
+.tipbox b{color:var(--fg-strong)}
+
+/* warnings about the setup, bottom right of the 3D view */
+.warnbox{position:absolute;right:10px;bottom:10px;max-width:340px;padding:8px 11px;font-size:12px;line-height:1.4;
+  color:var(--warn-text);background:var(--bg);border:1px solid var(--warn-text);border-radius:3px;pointer-events:none}
+.warnbox[hidden]{display:none}
+.warnbox p{margin:0 0 3px;font-weight:600}
+.warnbox p:last-child{margin:0}
+.warnbox p.approx{font-weight:400;color:var(--muted-text);margin-top:6px}
+
+/* "Save setup as", on the right of the save-file line */
+.saveas{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap}
+.saveas input{font:inherit;font-size:12.5px;padding:7px 9px;width:220px;border:1px solid var(--line);border-radius:2px;
+  background:var(--field);color:var(--fg)}
+.saveas .savemsg{margin:0;flex-basis:100%;max-width:560px;text-align:right;margin-left:auto}
+.saveas .savemsg:empty{display:none}
