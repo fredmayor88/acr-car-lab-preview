@@ -491,8 +491,29 @@ function renderReadout(snap, arb) {
 function setFloat(on) {
   $('.viewer').classList.toggle('floating', on);
   localStorage.setItem('acr-car-lab-float', on ? 'on' : 'off');
+  fitFloat();
   requestAnimationFrame(() => view?.draw());
 }
+
+/**
+ * Keep the floating view inside what is actually on screen. Sticky positioning pins it to the top
+ * of the page's layout, but when the page is zoomed in (pinch or touch) the visible part can sit
+ * lower than that and be smaller, so the view follows the visible area's top and fits its height.
+ */
+function fitFloat() {
+  const viewer = $('.viewer'), canvas = $('#view');
+  if (!viewer || !canvas) return;
+  const vv = window.visualViewport;
+  if (!viewer.classList.contains('floating') || !vv) {
+    viewer.style.top = '';
+    canvas.style.height = '';
+    return;
+  }
+  viewer.style.top = `${Math.max(0, Math.round(vv.offsetTop))}px`;
+  canvas.style.height = `${Math.round(Math.min(400, vv.height * 0.44))}px`;
+}
+window.visualViewport?.addEventListener('resize', fitFloat);
+window.visualViewport?.addEventListener('scroll', fitFloat);
 
 function showHelp(on) {
   const help = $('#simhelp');
