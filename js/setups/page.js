@@ -782,7 +782,7 @@ function measureRows() {
     both('Ride height', w => mm(M[w].m.rideHeight), 'estimated'),
     both('Change from the default setup', w => `${signed(M[w].m.rideChange * 1000)} mm`, defNote),
     h('tr', {}, h('th', {}, 'Rake', h('span', { class: 'mnote' }, 'rear minus front')), h('td', { colspan: 2 }, `${signed(rake * 1000)} mm`)),
-    both('Bump stop', stopCell, 'rubber on the damper, from the game files', TIPS.bump),
+    both('Bump stop', stopCell, 'rubber on the damper', TIPS.bump),
     both('Wheel rate', w => touching(w)
       ? h('span', {}, `${kn(M[w].m.wheelRate)} with the bump stop`, h('span', { class: 'dim' }, ` spring alone ${kn(M[w].m.springRate)}`))
       : kn(M[w].m.springRate), 'spring × motion ratio²', TIPS.wheelRate),
