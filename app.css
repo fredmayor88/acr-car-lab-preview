@@ -359,6 +359,8 @@ div.formula code{display:block;font:inherit;padding-left:2ch;text-indent:-2ch}
   font-weight:600}
 .tabs a:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
 header:has(.tabs) .sub{margin-bottom:14px}
+header:has(.tabs) .subs{margin-bottom:14px}
+header:has(.tabs) .subs .sub{margin:0 0 3px}
 
 /* ---------------------------------------------------------------- the Setups tab */
 .wrap.wide{max-width:1440px}
