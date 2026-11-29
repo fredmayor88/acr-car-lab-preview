@@ -68,7 +68,7 @@ export class View3D {
         const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
         const a = this.project(h.at, W, H), b = this.project([h.at[0], h.at[1] + 0.1, h.at[2]], W, H);
         const ppm = a && b ? Math.max(40, Math.hypot(a[0] - b[0], a[1] - b[1]) / 0.1) : 300;
-        this.grab = { x: h.x, z: h.z, y0: e.clientY, ppm, id: e.pointerId, onLine: !!h.onLine };
+        this.grab = { x: h.x, z: h.z, y0: e.clientY, ppm, id: e.pointerId, line: h.line ?? null };
         this.onGrab?.(h.x, h.z);
       }
     }
@@ -89,8 +89,8 @@ export class View3D {
     if (!prev) return;
     const cur = [e.clientX, e.clientY];
     if (this.grab && this.grab.id === e.pointerId) {
-      // taken on the centre line, left and right slides the hand along it, front axle to rear
-      if (this.grab.onLine) this.slideAlongLine(cur[0] - this.canvas.getBoundingClientRect().left);
+      // taken on a dashed line, left and right slides the hand along it
+      if (this.grab.line) this.slideAlongLine(cur[0] - this.canvas.getBoundingClientRect().left);
       // down the screen presses, up lifts: the point is pulled towards where the hand is
       this.onPull?.(-(cur[1] - this.grab.y0) / this.grab.ppm);
       this.pointers.set(e.pointerId, cur);
@@ -212,23 +212,27 @@ export class View3D {
   }
 
   /**
-   * Lift points: one over each wheel, and the centre line of the car from the front axle to the
-   * rear, which can be taken anywhere along its length.
+   * Lift points: one over each wheel, and three dashed lines that can be taken anywhere along
+   * their length: the centre line of the car from the front axle to the rear, and one across each
+   * axle from wheel to wheel. A line runs from (x0, z0) to (x1, z1) on the body.
    */
   handles() {
-    if (!this.scene) return { wheels: [], line: null };
+    if (!this.scene) return { wheels: [], lines: [], line: null };
     const L = layout(this.scene);
     const wheels = [];
+    const lines = [{ kind: 'centre', from: [0, L.zf], to: [0, L.zr] }];
     for (const [w, z] of [['front', L.zf], ['rear', L.zr]]) {
       const half = this.scene.car.track[w] / 2;
       for (const x of [-half, half]) wheels.push({ x, z, at: this.liftPoint(x, z) });
+      lines.push({ kind: w, from: [half, z], to: [-half, z] });
     }
-    return { wheels, line: [this.liftPoint(0, L.zf), this.liftPoint(0, L.zr)], zf: L.zf, zr: L.zr };
+    for (const l of lines) l.ends = [this.liftPoint(...l.from), this.liftPoint(...l.to)];
+    return { wheels, lines, line: lines[0].ends, zf: L.zf, zr: L.zr };
   }
 
   nearestHandle(px, py) {
     const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
-    const { wheels, line, zf, zr } = this.handles();
+    const { wheels, lines } = this.handles();
     let best = null, bd = 26;
     for (const h of wheels) {
       const p = this.project(h.at, W, H);
@@ -236,45 +240,52 @@ export class View3D {
       const d = Math.hypot(p[0] - px, p[1] - py);
       if (d < bd) { bd = d; best = h; }
     }
-    if (best || !line) return best;
-    // the centre line: the nearest point of the projected segment, within reach
-    const a = this.project(line[0], W, H), b = this.project(line[1], W, H);
-    if (!a || !b) return null;
-    const dx = b[0] - a[0], dy = b[1] - a[1];
-    const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy || 1)));
-    if (Math.hypot(a[0] + t * dx - px, a[1] + t * dy - py) > 16) return null;
-    const z = zf + (zr - zf) * t;
-    return { x: 0, z, at: this.liftPoint(0, z), onLine: true };
+    if (best) return best;
+    // a dashed line: the nearest point of the nearest projected line, within reach
+    bd = 16;
+    for (const l of lines) {
+      const a = this.project(l.ends[0], W, H), b = this.project(l.ends[1], W, H);
+      if (!a || !b) continue;
+      const dx = b[0] - a[0], dy = b[1] - a[1];
+      const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+      const d = Math.hypot(a[0] + t * dx - px, a[1] + t * dy - py);
+      if (d < bd) {
+        bd = d;
+        const x = l.from[0] + (l.to[0] - l.from[0]) * t, z = l.from[1] + (l.to[1] - l.from[1]) * t;
+        best = { x, z, at: this.liftPoint(x, z), line: l.kind };
+      }
+    }
+    return best;
   }
 
   /**
-   * The hand on the centre line follows the pointer across the screen: the point of the line
-   * under the pointer's x. Not when the line runs (almost) straight up the screen, as from the
-   * front or the rear, where left and right has nothing to follow.
+   * The hand on a dashed line follows the pointer across the screen: the point of that line under
+   * the pointer's x. Not when the line runs (almost) straight up the screen (the centre line seen
+   * from the front, an axle seen from the side), where left and right has nothing to follow.
    */
   slideAlongLine(px) {
     const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
-    const { line, zf, zr } = this.handles();
-    const a = this.project(line[0], W, H), b = this.project(line[1], W, H);
+    const l = this.handles().lines.find(x => x.kind === this.grab.line);
+    if (!l) return;
+    const a = this.project(l.ends[0], W, H), b = this.project(l.ends[1], W, H);
     if (!a || !b || Math.abs(b[0] - a[0]) < 24) return;
     const t = Math.max(0, Math.min(1, (px - a[0]) / (b[0] - a[0])));
-    const z = zf + (zr - zf) * t;
-    if (Math.abs(z - this.grab.z) < 1e-4) return;
-    this.grab.z = z;
-    this.onSlide?.(0, z);
+    const x = l.from[0] + (l.to[0] - l.from[0]) * t, z = l.from[1] + (l.to[1] - l.from[1]) * t;
+    if (Math.hypot(x - this.grab.x, z - this.grab.z) < 1e-4) return;
+    this.grab.x = x; this.grab.z = z;
+    this.onSlide?.(x, z);
   }
 
   drawHandles(ctx, W, H, colours) {
-    const { wheels, line } = this.handles();
-    if (line) {
-      const a = this.project(line[0], W, H), b = this.project(line[1], W, H);
-      if (a && b) {
-        ctx.save();
-        ctx.setLineDash([7, 6]); ctx.lineWidth = 2; ctx.strokeStyle = colours.spring; ctx.globalAlpha = 0.85;
-        ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
-        ctx.restore();
-      }
+    const { wheels, lines } = this.handles();
+    ctx.save();
+    ctx.setLineDash([7, 6]); ctx.lineWidth = 2; ctx.strokeStyle = colours.spring; ctx.globalAlpha = 0.85;
+    for (const l of lines) {
+      const a = this.project(l.ends[0], W, H), b = this.project(l.ends[1], W, H);
+      if (!a || !b) continue;
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
     }
+    ctx.restore();
     for (const h of wheels) {
       const p = this.project(h.at, W, H);
       if (!p) continue;
@@ -368,9 +379,12 @@ export function buildScene(scene, k = 1) {
         if (j.Type === 4) segs.push({ a: at(j.Body_1, j.Attachment_Inside), b: at('hub', j.Attachment_Outside), kind: 'link', width: 2.2 });
         if (j.Body_1 === '' || j.Body_1 === undefined) carPoints[which].push(W(j.Attachment_Inside));
       }
-      // bump stop: the rubber block on the damper and the cap it closes on
-      const stop = ax.axle.stops?.up;
-      if (stop) segs.push(...bumpStop(at(stop.line.carBody, stop.line.carPoint), at(stop.line.hubBody, stop.line.hubPoint), stop, ax.m.bump));
+      // the rubber stops on the damper: bump (above the damper body) and droop (inside it)
+      const { up: bumpDef, down: droopDef } = ax.axle.stops ?? {};
+      const ends = st => [at(st.line.carBody, st.line.carPoint), at(st.line.hubBody, st.line.hubPoint)];
+      let top = null;
+      if (bumpDef) { const r = bumpStop(...ends(bumpDef), bumpDef); segs.push(...r.segs); top = { line: bumpDef.line, capAt: r.capAt }; }
+      if (droopDef) segs.push(...droopStop(...ends(droopDef), droopDef, top && top.line === droopDef.line ? top.capAt : null));
       // spring: a helix between its two points
       const s1 = at(ax.axle.spring.carBody, ax.axle.spring.carPoint);
       const s2 = at(ax.axle.spring.hubBody, ax.axle.spring.hubPoint);
@@ -455,11 +469,12 @@ function across(n) {
 
 /**
  * A bump stop on the damper line from car end C to hub end H: the rubber block hangs from the
- * car end (a frustum, base and tip at their real areas) and the cap it closes on is fixed to the
- * hub end, placed so they meet when the damper has shortened by the gap. Pressed in, the block
- * is drawn shortened by its compression and in the warning colour.
+ * car end (a frustum, base and tip at their real areas) and the cap it closes on, the top of the
+ * damper body, is fixed to the hub end, placed so they meet when the damper has shortened by the
+ * gap. Squashed by however much shorter the damper is now, in the warning colour.
+ * Returns the parts and where the body's top is (from the hub end).
  */
-function bumpStop(C, H, stop, m) {
+function bumpStop(C, H, stop) {
   const d = [C[0] - H[0], C[1] - H[1], C[2] - H[2]];
   const Ld = Math.hypot(...d);
   const n = d.map(x => x / Ld); // hub end -> car end
@@ -468,24 +483,52 @@ function bumpStop(C, H, stop, m) {
   const Lr = stop.Length;
   const hang = Math.max(0.005, Math.min(0.035, Lc - Lr - 0.02)); // base below the car end
   const capAt = Lc - hang - Lr; // from the hub end
-  const pressed = m?.compression > 0;
-  const rubber = Math.max(0.002, Lr - (m?.compression ?? 0));
+  const squash = Math.max(0, Lc - Ld);
+  const rubber = Math.max(0.002, Lr - squash);
   const at = dist => [0, 1, 2].map(k => H[k] + n[k] * dist); // a point on the line, from the hub end
+  const segs = frustum(at(Ld - hang), at(Ld - hang - rubber), u, v, stop, squash > 0);
+  segs.push(...polyline(circle(at(capAt), u, v, Math.sqrt(stop.BaseArea / Math.PI) * 1.3, 16), 'chassis', 1.4));
+  segs.push({ a: H, b: at(capAt), kind: 'chassis', width: 2.4 }); // the damper body up to its cap
+  return { segs, capAt };
+}
+
+/**
+ * A droop stop on the damper line: the rubber sits on the rod inside the damper body, its tip up
+ * towards the body's top, and meets it once the damper has lengthened by the gap. `capAt`: where
+ * the body's top is (from the hub end), as the bump stop put it; without one on this line, the
+ * body is drawn here.
+ */
+function droopStop(C, H, stop, capAt) {
+  const d = [C[0] - H[0], C[1] - H[1], C[2] - H[2]];
+  const Ld = Math.hypot(...d);
+  const n = d.map(x => x / Ld);
+  const [u, v] = across(n);
+  const segs = [];
+  const at = dist => [0, 1, 2].map(k => H[k] + n[k] * dist);
+  if (capAt == null) {
+    capAt = stop.length0 * 0.55;
+    segs.push(...polyline(circle(at(capAt), u, v, Math.sqrt(stop.BaseArea / Math.PI) * 1.3, 16), 'chassis', 1.4));
+    segs.push({ a: H, b: at(capAt), kind: 'chassis', width: 2.4 });
+  }
+  const free = stop.length0 + stop.gap - Ld; // how much further the damper can lengthen before it touches
+  const squash = Math.max(0, -free);
+  const tipAt = capAt - Math.max(0, free);
+  const baseAt = Math.max(0.005, tipAt - Math.max(0.002, stop.Length - squash));
+  segs.push(...frustum(at(baseAt), at(tipAt), u, v, stop, squash > 0));
+  return segs;
+}
+
+/** A rubber stop: base and tip rings at their real areas, joined; warning colour when squashed. */
+function frustum(base, tip, u, v, stop, pressed) {
+  const kind = pressed ? 'disc' : 'stop';
   const rBase = Math.sqrt(stop.BaseArea / Math.PI);
   const rTip = Math.sqrt(stop.BaseArea * (1 - (stop.AreaReduction || 0)) / Math.PI);
-  const base = at(Ld - hang), tip = at(Ld - hang - rubber), cap = at(capAt);
-  const kind = pressed ? 'disc' : 'stop';
-  const segs = [];
-  const ring = (c, r, k, w) => segs.push(...polyline(circle(c, u, v, r, 16), k, w));
-  ring(base, rBase, kind, 1.3);
-  ring(tip, rTip, kind, 1.3);
+  const segs = [...polyline(circle(base, u, v, rBase, 16), kind, 1.3), ...polyline(circle(tip, u, v, rTip, 16), kind, 1.3)];
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * TAU, cu = Math.cos(a), sv = Math.sin(a);
     segs.push({ a: [0, 1, 2].map(k => base[k] + rBase * (cu * u[k] + sv * v[k])),
       b: [0, 1, 2].map(k => tip[k] + rTip * (cu * u[k] + sv * v[k])), kind, width: 1 });
   }
-  ring(cap, rBase * 1.3, 'chassis', 1.4);
-  segs.push({ a: H, b: cap, kind: 'chassis', width: 2.4 }); // the damper body up to its cap
   return segs;
 }
 

@@ -18,12 +18,14 @@ factor is fitted, not read — see below.
 - **Left:** a collapsible list: the game's default setups, and the player's own from the save
   file, flagged when a value is no longer legal in this game version.
 - **3D:** the running gear as a wireframe that moves with the setup: suspension links, springs,
+  bump stops above the damper body and droop stops inside it (the game's rubber sizes),
   uprights, tyres at their real width and radius, rims, discs at their real size. Drag to turn,
   right-drag to move the view, scroll or pinch to zoom, double-click to reset; **Angles ×10**
   makes toe and camber visible.
 - **Press and lift:** always on once the game files are read. Grab a dot over a wheel, or
-  anywhere on the dashed centre line between the axles, and drag: down presses, up lifts
-  (on the centre line, left and right slides the hand along it); the
+  anywhere on a dashed line (the centre line between the axles, or across an axle from wheel to
+  wheel), and drag: down presses, up lifts (on a dashed line, left and right slides the hand along
+  it); the
   grabbed point follows the hand on a stiff spring, and an arrow shows the force. Let go and the
   car settles on the setup's springs, bump stops, dampers (slow, fast and the game's knee speeds)
   and anti-roll bars, with the game's sprung mass and pitch and roll inertia. **Wheels welded**
