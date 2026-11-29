@@ -103,3 +103,14 @@ The physics is Kunos' `ksPhysicsAC` (`dmkunosengine/src/ksPhysicsAC/CustomSuspen
 - In the body frame: pickup front y = -0.402 m, rear -0.367 m; floor (lowest box bottom, central and
   hood boxes, within 0.6 mm) y = -0.373 m. `tools/build_setups_data.py` reads all of it into
   `setups-data/<car>.json` `body`.
+
+## Static camber (acr.exe)
+
+- `0x144ee10d0` (wheel transform) and `0x144ee12b0` (wheel rotation, as a quaternion) read the wheel's
+  `staticCamber` (config +0x60, suspension object `car + index * 0xe0 + 0x838`), times
+  -pi/180 (`0x14950b964`), sign flipped for odd wheel indices, as a rotation about the car's
+  forward axis (0, 0, 1), and multiply it onto the hub body's current orientation.
+- The hub bodies start square to the car (the set-up only translates the points, `0x144ee3120`).
+  So the setting is the camber at the design position; the suspension's rotation of the hub
+  (camber gain) adds to it, and the setting does not change the geometry. The page's "camber at
+  ride height" (setting + the kinematic change from the design position) is the game's.
