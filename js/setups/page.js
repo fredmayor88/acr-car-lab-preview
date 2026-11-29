@@ -771,7 +771,8 @@ const TIPS = {
     [h('b', {}, 'Touching, carries …% of the weight:'), ' the car already sits on the rubber at rest. Over bumps that corner is much stiffer than its spring alone.'],
   ],
   droop: [
-    'The limit on how far the suspension can extend, for example a wheel hanging in a dip or lifted off the ground. The row only appears when an axle reaches it at rest.',
+    'The limit on how far the suspension can extend, for example a wheel hanging in a dip or lifted off the ground.',
+    [h('b', {}, '… mm of wheel travel free:'), ' how far the wheel can still drop from ride height before it reaches the droop stop.'],
     [h('b', {}, 'Topped out, pulls down … N:'), ' the spring pushes up harder than the car weighs, so the suspension sits fully extended and the stop holds the body down with that force. That wheel cannot drop any further into a dip.'],
   ],
   rideHeight: ['The height above the ground of the point the game itself measures ride height at: one at each axle, set per car in the game files. On the Stratos it sits close to the floor, 219 mm below the front wheel centres and 183 mm below the rear ones. The tyres\' squash under the car\'s weight is included.'],
@@ -862,6 +863,12 @@ function measureRows() {
     both('Change from the default setup', w => `${signed(M[w].m.rideChange * 1000)} mm`, defNote),
     h('tr', {}, h('th', {}, 'Rake', h('span', { class: 'mnote' }, 'rear minus front')), h('td', { colspan: 2 }, `${signed(rake * 1000)} mm`)),
     both('Bump stop', stopCell, 'rubber on the damper', TIPS.bump),
+    both('Droop stop', w => {
+      const d = M[w].m.droop;
+      if (!d) return '—';
+      if (d.compression > 0) return h('span', { class: 'bad' }, `topped out: pulls down ${Math.round(d.force)} N`);
+      return `${Math.round(d.freeAtWheel * 1000)} mm of wheel travel free`;
+    }, 'rubber on the damper', TIPS.droop),
     both('Wheel rate', w => touching(w)
       ? h('span', {}, `${kn(M[w].m.wheelRate)} with the bump stop`, h('span', { class: 'dim' }, ` spring alone ${kn(M[w].m.springRate)}`))
       : kn(M[w].m.springRate), 'spring × motion ratio²', TIPS.wheelRate),
@@ -878,12 +885,6 @@ function measureRows() {
       h('span', { class: 'dim' }, ` squashed ${(M[w].squash * 1000).toFixed(1)} mm at rest`)), "the game's carcass rate plus a gain per psi"),
     both('Brake disc', w => M[w].disc ? `${Math.round(M[w].disc.diameter * 1000)} × ${Math.round(M[w].disc.thickness * 1000)} mm` : '—'),
   ];
-  for (const w of ['front', 'rear']) {
-    const d = M[w].m.droop;
-    if (d && d.compression > 0) {
-      rows.splice(4, 0, both('Droop stop', x => (x === w ? h('span', { class: 'bad' }, `topped out: pulls down ${Math.round(d.force)} N`) : '—'), null, TIPS.droop));
-    }
-  }
   return rows;
 }
 
