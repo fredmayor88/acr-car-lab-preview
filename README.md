@@ -32,9 +32,11 @@ factor is fitted, not read — see below.
   flat where they meet the ground); the anti-roll bars are the bold white U across each axle,
   drawn schematically (the game gives their stiffness, not their shape). Not modelled: tyre
   grip, body flex, large angles. The numbers in the top left (each corner's travel from rest, the
-  force through spring and stops, the tyre's load and squash, the anti-roll bars) are always
+  force through spring and stops, the tyre's load and squash, what a bump or droop stop carries
+  at the wheel, the anti-roll bars) are always
   there; the ride heights sit outboard of the tyres on the side facing the camera; the help is
-  behind the **?** in the bottom left. **Dampers off** leaves the suspension dampers out (the
+  behind the **?** in the bottom left. **Tyres** (on at first) shows or hides the tyres, leaving
+  the rims and discs. **Dampers off** leaves the suspension dampers out (the
   tyres keep their own damping), to see the springs alone. **Float on top** pins the 3D view to
   the top of the window (and to the visible part when zoomed) while the editor scrolls under it,
   at the same size unless it would not fit. The bar under the view drags it taller (never shorter

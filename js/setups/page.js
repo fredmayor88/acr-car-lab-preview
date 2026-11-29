@@ -601,6 +601,8 @@ function layout() {
               h('div', { class: 'viewrow' },
                 h('label', { class: 'exag weld', id: 'weldbox', hidden: true },
                   h('input', { type: 'checkbox', id: 'weld' }), 'Wheels welded'),
+                h('label', { class: 'exag' },
+                  h('input', { type: 'checkbox', id: 'tyres', checked: true, onchange: e => { view.showTyres = e.target.checked; view.draw(); } }), 'Tyres'),
                 h('label', { class: 'exag', id: 'dampbox', hidden: true },
                   h('input', { type: 'checkbox', id: 'nodamp', onchange: e => {
                     if (SIM.sim) { SIM.sim.dampers = !e.target.checked; SIM.dirty = true; }

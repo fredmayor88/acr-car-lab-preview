@@ -26,6 +26,7 @@ export class View3D {
     this.cam = { ...VIEWS.three, dist: 4.3 };
     this.scene = null;
     this.exaggerate = 1;
+    this.showTyres = true; // false: the tyres are left out (rims, discs and the rest stay)
     this.onChange = onChange;
     this.pointers = new Map();
     // push mode: grab a lift point and drag it down (press) or up (lift)
@@ -164,6 +165,7 @@ export class View3D {
     const segs = buildScene(this.scene, this.exaggerate);
     const lines = [];
     for (const s of segs) {
+      if (s.kind === 'tyre' && !this.showTyres) continue;
       const a = this.project(s.a, W, H), b = this.project(s.b, W, H);
       if (a && b) lines.push({ a, b, colour: colours[s.kind], width: s.width ?? 1, depth: (a[2] + b[2]) / 2, dash: s.dash });
     }
