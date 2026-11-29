@@ -126,6 +126,11 @@ export class BodySim {
     this.push = null; // { x, z, target } : the grabbed point is pulled towards `target` (body up +)
     this.weight = this.mass * G;
     this.dampers = true; // false: the suspension dampers left out (the tyres keep their own damping)
+    // the floor: the bottom corners of the game's collision boxes, { x, z, h0 } with h0 their height
+    // over the ground with the body at this frame's origin; they push back once they reach it
+    this.floor = opts.floor ?? [];
+    this.floorK = 2e6; this.floorC = 3e4;
+    this.floorForce = 0;
     this.grabK = (this.mass + this.corners.reduce((a, c) => a + c.m, 0)) * G / 0.08; // full weight at 8 cm
     this.grabC = 2 * Math.sqrt(this.grabK * this.mass / 3);
     this.grabMax = 3 * (this.mass + this.corners.reduce((a, c) => a + c.m, 0)) * G;
@@ -175,6 +180,14 @@ export class BodySim {
     let fy = -this.weight, mp = 0, mr = 0;
     this.corners.forEach((c, i) => { fy += F[i]; mp += F[i] * c.z; mr += F[i] * c.x; });
     if (p) { const f = this.grabForce(); fy += f; mp += f * p.z; mr += f * p.x; }
+    this.floorForce = 0;
+    for (const q of this.floor) {
+      const h = q.h0 + this.bodyAt(q.x, q.z);
+      if (h >= 0) continue;
+      const f = Math.max(0, -this.floorK * h - this.floorC * this.bodySpeedAt(q.x, q.z));
+      fy += f; mp += f * q.z; mr += f * q.x;
+      this.floorForce += f;
+    }
     this.corners.forEach((c, i) => {
       c.v += ((this.tyreForce(c) - F[i]) / c.m - G) * dt;
       c.u += c.v * dt;

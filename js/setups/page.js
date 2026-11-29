@@ -167,6 +167,7 @@ function useGame(game) {
   // where the game measures ride height, from the wheel centre (the Blueprint's pickup points;
   // the hubs sit at BaseY in the body's frame)
   game.rideRef = Object.fromEntries(['front', 'rear'].map(w => [w, S.data.body.pickup[w][1] - game.baseY[w]]));
+  game.boxes = S.data.body.boxes;
   S.axles = { front: new Axle(game, 'front'), rear: new Axle(game, 'rear') };
   const def = S.data.setups.find(s => s.surface === 'Tarmac') ?? S.data.setups[0];
   for (const w of ['front', 'rear']) {
@@ -393,6 +394,31 @@ function setupFor(w) {
   };
 }
 
+/**
+ * The floor for the simulation: the bottom corners of the game's collision boxes, with their height
+ * over the ground at the static solution (the body frame's origin sits -BaseY above the wheel
+ * centres, which the layout puts at their loaded height).
+ */
+function floorPoints(L) {
+  const baseY = z => S.game.baseY.rear + (S.game.baseY.front - S.game.baseY.rear) * (z - L.zr) / (L.zf - L.zr);
+  const out = [];
+  for (const b of S.data.body.boxes) {
+    const y = b.centre[1] - b.half[1];
+    for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
+      const x = b.centre[0] + sx * b.half[0], z = b.centre[2] + sz * b.half[2];
+      out.push({ x, z, h0: L.bodyY(z) - baseY(z) + y });
+    }
+  }
+  return out;
+}
+
+/** Along the car, the whole car's centre of mass in the simulation: the body's at the origin, each hub's at its axle. */
+function centreOfMassZ(L) {
+  const hubs = ['front', 'rear'].map(w => [2 * (S.axles[w].hub.Mass || 0), w === 'front' ? L.zf : L.zr]);
+  const body = 2 * (S.axles.front.sprungMass + S.axles.rear.sprungMass);
+  return hubs.reduce((a, [m, z]) => a + m * z, 0) / (body + hubs.reduce((a, [m]) => a + m, 0));
+}
+
 function buildSim() {
   if (!S.measures) return;
   const axles = {};
@@ -401,8 +427,9 @@ function buildSim() {
   const comp = S.game.compounds[S.compound] ?? Object.values(S.game.compounds)[0];
   const tyres = Object.fromEntries(['front', 'rear'].map(w =>
     [w, { stiffness: S.measures[w].stiffness, damping: comp[w].tyre.damping || 450 }]));
-  SIM.sim = new BodySim(S.game, axles, { zf: L.zf, zr: L.zr }, { welded: $('#weld').checked, tyres });
+  SIM.sim = new BodySim(S.game, axles, { zf: L.zf, zr: L.zr }, { welded: $('#weld').checked, tyres, floor: floorPoints(L) });
   SIM.sim.dampers = !$('#nodamp').checked;
+  view.cgZ = centreOfMassZ(L);
   SIM.corners = Object.fromEntries(['front', 'rear'].map(w => [w,
     { 1: new Corner(S.axles[w].susp), [-1]: new Corner(S.axles[w].susp), rod: axles[w].rod }]));
   SIM.values = S.current.values;
@@ -611,6 +638,8 @@ function layout() {
                 h('label', { class: 'exag weld', id: 'weldbox', hidden: true },
                   h('input', { type: 'checkbox', id: 'weld' }), 'Wheels welded'),
                 h('label', { class: 'exag' },
+                  h('input', { type: 'checkbox', id: 'boxes', onchange: e => { view.showBoxes = e.target.checked; view.draw(); } }), 'Collision boxes'),
+                h('label', { class: 'exag' },
                   h('input', { type: 'checkbox', id: 'units', onchange: () => renderReadout(...lastReadout) }), 'kN'),
                 h('label', { class: 'exag' },
                   h('input', { type: 'checkbox', id: 'tyres', checked: true, onchange: e => { view.showTyres = e.target.checked; view.draw(); } }), 'Tyres'),
@@ -745,6 +774,7 @@ const TIPS = {
     'The limit on how far the suspension can extend, for example a wheel hanging in a dip or lifted off the ground. The row only appears when an axle reaches it at rest.',
     [h('b', {}, 'Topped out, pulls down … N:'), ' the spring pushes up harder than the car weighs, so the suspension sits fully extended and the stop holds the body down with that force. That wheel cannot drop any further into a dip.'],
   ],
+  rideHeight: ['The height above the ground of the point the game itself measures ride height at: one at each axle, set per car in the game files. On the Stratos it sits close to the floor, 219 mm below the front wheel centres and 183 mm below the rear ones. The tyres\' squash under the car\'s weight is included.'],
   wheelRate: ['How stiff the suspension is at the wheel: the force needed to push the wheel up, per metre. It is lower than the spring\'s own rate because the spring is mounted closer to the pivot than the wheel. This is what the tyre and the road feel.'],
   motionRatio: ['How far the spring moves for each millimetre of wheel movement. 0.58 means 5.8 mm of spring for 10 mm of wheel. Wheel rate = spring rate × motion ratio², so a low ratio softens a stiff spring a lot.'],
   frequency: ['How many times per second the car would bounce on that axle\'s springs, without the dampers. Higher means a firmer, busier ride; lower means softer, with more body movement.'],
@@ -826,7 +856,9 @@ function measureRows() {
   const defNote = def ? `${def.name}: ring ${S.axles.front.ring0.toFixed(3)} / ${S.axles.rear.ring0.toFixed(3)} m, ` +
     `spring ${S.axles.front.k0} / ${S.axles.rear.k0} N/m` : '';
   const rows = [
-    both('Ride height', w => mm(M[w].m.rideHeight)),
+    both('Weight on the axle', w => `${Math.round(S.game.mass * (w === 'front' ? S.game.frontWeight : 1 - S.game.frontWeight))} kg`,
+      `${Math.round(S.game.mass)} kg in all, ${Math.round(S.game.frontWeight * 100)}% on the front`),
+    both('Ride height', w => mm(M[w].m.rideHeight), null, TIPS.rideHeight),
     both('Change from the default setup', w => `${signed(M[w].m.rideChange * 1000)} mm`, defNote),
     h('tr', {}, h('th', {}, 'Rake', h('span', { class: 'mnote' }, 'rear minus front')), h('td', { colspan: 2 }, `${signed(rake * 1000)} mm`)),
     both('Bump stop', stopCell, 'rubber on the damper', TIPS.bump),

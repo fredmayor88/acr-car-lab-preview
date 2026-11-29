@@ -25,7 +25,9 @@ factor is fitted, not read — see below.
 - **Press and lift:** always on once the game files are read. Grab a dot over a wheel, or
   anywhere on a dashed line (the centre line between the axles, or across an axle from wheel to
   wheel), and drag: down presses, up lifts (on a dashed line, left and right slides the hand along
-  it); the
+  it). Each dashed line has a centre-of-mass point (the circle with two filled quarters), which
+  snaps from a few pixels away: on the centre line it sits over the whole car's centre of mass, so
+  lifting there brings all four wheels up together; on an axle line it is the middle. The
   grabbed point follows the hand on a stiff spring, and an arrow shows the force. Let go and the
   car settles on the setup's springs, bump stops, dampers (slow, fast and the game's knee speeds)
   and anti-roll bars, with the game's sprung mass and pitch and roll inertia. **Wheels welded**
@@ -39,7 +41,9 @@ factor is fitted, not read — see below.
   at the wheel, the anti-roll bars; in kg, or in kN with **kN** ticked) are always
   there; the ride heights sit outboard of the tyres on the side facing the camera; the help is
   behind the **?** in the bottom left. **Tyres** (on at first) shows or hides the tyres, leaving
-  the rims and discs. **Dampers off** leaves the suspension dampers out (the
+  the rims and discs. **Collision boxes** (off at first) shows the boxes the game uses for the body
+  hitting things (from the car's Blueprint); their flat bottom is the floor, which stops the body
+  when it reaches the ground. **Dampers off** leaves the suspension dampers out (the
   tyres keep their own damping), to see the springs alone. **Float on top** pins the 3D view to
   the top of the window (and to the visible part when zoomed) while the editor scrolls under it,
   at the same size unless it would not fit. The bar under the view drags it taller (never shorter
@@ -49,7 +53,7 @@ factor is fitted, not read — see below.
 - **Number fields:** a bar under each number shows where it sits in the allowed range, with a tick
   at the setup's own value. Drag left or right on the number to scrub the whole range (Shift for
   fine), or click or drag on the bar; a plain click selects the number for typing.
-- **Measurements:** ride height, change from the car's default, rake, motion ratio,
+- **Measurements:** weight on each axle, ride height, change from the car's default, rake, motion ratio,
   wheel rate, ride frequency, camber and toe at ride height, tyre and disc sizes. A **?** beside
   bump stop, droop stop, wheel rate, motion ratio and ride frequency explains them on hover.
 - **Editor:** every setup value, by − / + (Shift: ten steps), arrow keys, or typing. Values are

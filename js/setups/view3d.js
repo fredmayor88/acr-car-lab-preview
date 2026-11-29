@@ -27,6 +27,8 @@ export class View3D {
     this.scene = null;
     this.exaggerate = 1;
     this.showTyres = true; // false: the tyres are left out (rims, discs and the rest stay)
+    this.showBoxes = false; // true: the game's collision boxes are drawn
+    this.cgZ = 0; // where the whole car's centre of mass is along it (m, forward +)
     this.onChange = onChange;
     this.pointers = new Map();
     // push mode: grab a lift point and drag it down (press) or up (lift)
@@ -161,15 +163,20 @@ export class View3D {
     const css = getComputedStyle(c);
     const col = name => css.getPropertyValue(name).trim();
     const colours = { grid: col('--line'), chassis: col('--muted'), link: col('--data'), stop: col('--fg-strong'), arb: col('--fg-strong'),
-      tyre: col('--fg'), disc: col('--warn'), spring: col('--accent'), text: col('--muted-text'), pill: col('--bg'),
+      tyre: col('--fg'), box: col('--warn'), disc: col('--warn'), spring: col('--accent'), text: col('--muted-text'), pill: col('--bg'),
       mark: col('--accent-text') };
     if (!this.scene) return;
     const segs = buildScene(this.scene, this.exaggerate);
     const lines = [];
     for (const s of segs) {
       if (s.kind === 'tyre' && !this.showTyres) continue;
+      if (s.kind === 'box' && !this.showBoxes) continue;
       const a = this.project(s.a, W, H), b = this.project(s.b, W, H);
       if (a && b) lines.push({ a, b, colour: colours[s.kind], width: s.width ?? 1, depth: (a[2] + b[2]) / 2, dash: s.dash });
+    }
+    if (this.showBoxes) for (const s of boxSegs(this.scene)) {
+      const a = this.project(s.a, W, H), b = this.project(s.b, W, H);
+      if (a && b) lines.push({ a, b, colour: colours.box, width: 1.2, depth: (a[2] + b[2]) / 2, dash: [5, 4] });
     }
     lines.sort((x, y) => y.depth - x.depth);
     ctx.lineCap = 'round';
@@ -227,14 +234,30 @@ export class View3D {
       lines.push({ kind: w, from: [half, z], to: [-half, z] });
     }
     for (const l of lines) l.ends = [this.liftPoint(...l.from), this.liftPoint(...l.to)];
-    return { wheels, lines, line: lines[0].ends, zf: L.zf, zr: L.zr };
+    // on each line, the point over the whole car's centre of mass: lifted there, the weight left on
+    // the wheels keeps its split, so they all come off the ground together (on an axle line, the
+    // middle: both its wheels together)
+    const cg = lines.map(l => {
+      const z = l.kind === 'centre' ? this.cgZ : l.from[1];
+      return { x: 0, z, at: this.liftPoint(0, z), line: l.kind, cg: true };
+    });
+    return { wheels, lines, cg, line: lines[0].ends, zf: L.zf, zr: L.zr };
   }
 
   nearestHandle(px, py) {
     const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
-    const { wheels, lines } = this.handles();
+    const { wheels, lines, cg } = this.handles();
     let best = null, bd = 26;
     for (const h of wheels) {
+      const p = this.project(h.at, W, H);
+      if (!p) continue;
+      const d = Math.hypot(p[0] - px, p[1] - py);
+      if (d < bd) { bd = d; best = h; }
+    }
+    if (best) return best;
+    // a centre-of-mass point snaps from a little further than the line itself takes a grab
+    bd = CG_SNAP + 6;
+    for (const h of cg) {
       const p = this.project(h.at, W, H);
       if (!p) continue;
       const d = Math.hypot(p[0] - px, p[1] - py);
@@ -269,7 +292,13 @@ export class View3D {
     if (!l) return;
     const a = this.project(l.ends[0], W, H), b = this.project(l.ends[1], W, H);
     if (!a || !b || Math.abs(b[0] - a[0]) < 24) return;
-    const t = Math.max(0, Math.min(1, (px - a[0]) / (b[0] - a[0])));
+    let t = Math.max(0, Math.min(1, (px - a[0]) / (b[0] - a[0])));
+    // sliding past the centre-of-mass point, it holds there for a few pixels
+    const c = this.handles().cg.find(h => h.line === l.kind);
+    const pc = c && this.project(c.at, W, H);
+    if (pc && Math.abs(px - pc[0]) <= CG_SNAP) {
+      t = Math.abs(l.to[0] - l.from[0]) > 1e-6 ? (c.x - l.from[0]) / (l.to[0] - l.from[0]) : (c.z - l.from[1]) / (l.to[1] - l.from[1]);
+    }
     const x = l.from[0] + (l.to[0] - l.from[0]) * t, z = l.from[1] + (l.to[1] - l.from[1]) * t;
     if (Math.hypot(x - this.grab.x, z - this.grab.z) < 1e-4) return;
     this.grab.x = x; this.grab.z = z;
@@ -291,6 +320,18 @@ export class View3D {
       if (!p) continue;
       ctx.beginPath(); ctx.arc(p[0], p[1], 6, 0, TAU);
       ctx.fillStyle = colours.spring; ctx.globalAlpha = 0.85; ctx.fill(); ctx.globalAlpha = 1;
+    }
+    // the centre-of-mass points: the usual symbol, a circle with two opposite quarters filled
+    for (const h of this.handles().cg) {
+      const p = this.project(h.at, W, H);
+      if (!p) continue;
+      const r = 7;
+      ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, TAU); ctx.fillStyle = colours.pill; ctx.fill();
+      ctx.fillStyle = colours.spring;
+      for (const a0 of [0, Math.PI]) {
+        ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.arc(p[0], p[1], r, a0, a0 + Math.PI / 2); ctx.closePath(); ctx.fill();
+      }
+      ctx.beginPath(); ctx.arc(p[0], p[1], r, 0, TAU); ctx.strokeStyle = colours.spring; ctx.lineWidth = 1.5; ctx.stroke();
     }
     if (!this.grab) return;
     const at = this.liftPoint(this.grab.x, this.grab.z);
@@ -316,6 +357,30 @@ export class View3D {
 }
 
 const LIFT_HEIGHT = 0.36; // above the body's reference: about the tops of the wheels
+const CG_SNAP = 9; // pixels: how close a grab or a slide comes to a centre-of-mass point to take it
+
+/**
+ * The game's collision boxes (scene.car.boxes, body frame: x, y up from the centre of gravity,
+ * z forward), placed on the body as it sits now: 12 edges each.
+ */
+function boxSegs(scene) {
+  const boxes = scene?.car?.boxes;
+  if (!boxes) return [];
+  const L = layout(scene);
+  const b = scene.body || { y: 0, p: 0, r: 0 };
+  const baseY = z => scene.car.baseY.rear + (scene.car.baseY.front - scene.car.baseY.rear) * (z - L.zr) / (L.zf - L.zr);
+  // a body-frame point in the view: the wheel-centre line, up to the origin (-BaseY), then up y
+  const P = (x, y, z) => [x, L.bodyY(z) - baseY(z) + y + b.y + b.p * z + b.r * x, z];
+  const segs = [];
+  for (const box of boxes) {
+    const [cx, cy, cz] = box.centre, [hx, hy, hz] = box.half;
+    const c = [];
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) c.push(P(cx + sx * hx, cy + sy * hy, cz + sz * hz));
+    // corners indexed by bits (x, y, z): an edge joins two that differ in one bit
+    for (let i = 0; i < 8; i++) for (const bit of [1, 2, 4]) if (!(i & bit)) segs.push({ a: c[i], b: c[i | bit] });
+  }
+  return segs;
+}
 
 const circle = (centre, u, v, r, n = 28) => {
   const pts = [];
