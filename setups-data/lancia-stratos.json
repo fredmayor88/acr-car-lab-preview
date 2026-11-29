@@ -54,6 +54,67 @@
   "Tarmac": "TarmacSoft",
   "Gravel": "GravelSoft"
  },
+ "body": {
+  "pickup": {
+   "front": [
+    -0.0,
+    -0.40203,
+    0.89723
+   ],
+   "rear": [
+    0.0,
+    -0.36663,
+    -1.40432
+   ]
+  },
+  "floorY": -0.37342,
+  "boxes": [
+   {
+    "name": "CentralBox",
+    "centre": [
+     0.0,
+     0.20692,
+     -0.21794
+    ],
+    "half": [
+     0.83728,
+     0.58034,
+     1.1368
+    ]
+   },
+   {
+    "name": "HoodBox",
+    "centre": [
+     0.0,
+     0.01901,
+     1.48084
+    ],
+    "half": [
+     0.84604,
+     0.39186,
+     0.56197
+    ]
+   },
+   {
+    "name": "BootBox",
+    "centre": [
+     0.0,
+     0.06515,
+     -1.63485
+    ],
+    "half": [
+     0.79529,
+     0.31525,
+     0.28011
+    ]
+   }
+  ],
+  "graphicOffsetCm": [
+   0.0,
+   19.3,
+   -48.85
+  ]
+ },
  "params": [
   {
    "id": "Gearbox.GearboxMain.GearsSet",

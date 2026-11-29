@@ -28,7 +28,7 @@ installed; nothing here ships in the site.
 ## Stratos numbers (decoded, `stratos/*.json`)
 
 - Mass 822.1 kg · wheelbase 2.180 m · track F 1.423 / R 1.447 m · CgLocation 0.412
-- `BaseYFront` −0.183 · `BaseYRear` −0.184 (m; chassis reference below the wheel centre — to confirm)
+- `BaseYFront` −0.183 · `BaseYRear` −0.184 (m): the hubs' height in the body's frame, whose origin is the centre of gravity (acr.exe puts hub i at (±track/2, BaseY, axle z)); so the CG is 183 mm above the wheel centres
 - Hub front: spring 65000 N/m, helper 200000 N/m, adjuster ring 0.050, static camber −2.1°
 - Hub rear: spring 42500 N/m, helper 20000 N/m, adjuster ring 0.065, static camber −1.9°
 - ARB F 3250 / R 2500 N/m · steer lock 598° · brake bias 0.53
@@ -87,3 +87,19 @@ The physics is Kunos' `ksPhysicsAC` (`dmkunosengine/src/ksPhysicsAC/CustomSuspen
 - Consequence for the page: its spring calibration (car at the design position on the default
   setup) puts the free length 14.5 mm (front) / 18.5 mm (rear) short of the game's; with the game's
   the default Stratos sits about 25 mm (front) / 19 mm (rear) higher.
+
+## Ride height and the floor (the car's Blueprint, `BC_LanciaStratosHF`)
+
+- The car actor class (`ride_pickup_f_reference`, `ride_pickup_r_reference`,
+  `p_box_colliders_manager`, `graphic_offset`) points at components of the Blueprint:
+  `RidePickupPointF/R` (scene components) and `CentralBox`, `HoodBox`, `BootBox` (box colliders),
+  in cm, Y forward, Z up, relative to the Blueprint's root.
+- `graphic_offset` (class defaults) = (0, 19.3, -48.85) cm: the root sits 48.85 cm below the physics
+  body's origin, i.e. about at the ground (the origin is 0.183 m above the wheel centres).
+- The physics copies the pickup heights into its config (`ridePickupPointHeightF/R`, +0xc8/+0xcc)
+  and a state pair `ridePickupPoint[2]` = (0, height, 0) (`0x144eb3e90`); the aero (`DownForce::step`)
+  reads ride heights from them. Where along the car it measures them is not traced; the page uses the
+  axles.
+- In the body frame: pickup front y = -0.402 m, rear -0.367 m; floor (lowest box bottom, central and
+  hood boxes, within 0.6 mm) y = -0.373 m. `tools/build_setups_data.py` reads all of it into
+  `setups-data/<car>.json` `body`.

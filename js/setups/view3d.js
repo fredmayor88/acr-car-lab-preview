@@ -432,7 +432,7 @@ export function buildScene(scene, k = 1) {
       // ride-height marker, outboard of the tyre: ground to the body's reference height, and a
       // short tick in towards the body at the top
       const xo = side * (half + ax.tyre.width / 2 + RH_OUT);
-      const yRef = yc + car.baseY[which];
+      const yRef = yc + car.rideRef[which];
       segs.push({ a: [xo, 0, z0], b: [xo, yRef, z0], kind: 'mark', width: 1.2, dash: [3, 3] },
         { a: [xo, yRef, z0], b: [xo - side * 0.06, yRef, z0], kind: 'mark', width: 1.2 });
     }
@@ -576,7 +576,7 @@ function labels(scene) {
     const half = scene.car.track[which] / 2;
     const ax = scene.axles[which];
     for (const side of [1, -1]) {
-      const y = (ax.heights?.[side] ?? L.bodyY(z0)) + scene.car.baseY[which];
+      const y = (ax.heights?.[side] ?? L.bodyY(z0)) + scene.car.rideRef[which];
       out.push({ axle: which, side, at: [side * (half + ax.tyre.width / 2 + RH_OUT), y / 2, z0],
         text: `${Math.round(y * 1000)} mm` });
     }

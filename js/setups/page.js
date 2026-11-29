@@ -164,6 +164,9 @@ async function loadGame(source) {
 
 function useGame(game) {
   S.game = game;
+  // where the game measures ride height, from the wheel centre (the Blueprint's pickup points;
+  // the hubs sit at BaseY in the body's frame)
+  game.rideRef = Object.fromEntries(['front', 'rear'].map(w => [w, S.data.body.pickup[w][1] - game.baseY[w]]));
   S.axles = { front: new Axle(game, 'front'), rear: new Axle(game, 'rear') };
   const def = S.data.setups.find(s => s.surface === 'Tarmac') ?? S.data.setups[0];
   for (const w of ['front', 'rear']) {
@@ -823,7 +826,7 @@ function measureRows() {
   const defNote = def ? `${def.name}: ring ${S.axles.front.ring0.toFixed(3)} / ${S.axles.rear.ring0.toFixed(3)} m, ` +
     `spring ${S.axles.front.k0} / ${S.axles.rear.k0} N/m` : '';
   const rows = [
-    both('Ride height', w => mm(M[w].m.rideHeight), 'estimated'),
+    both('Ride height', w => mm(M[w].m.rideHeight)),
     both('Change from the default setup', w => `${signed(M[w].m.rideChange * 1000)} mm`, defNote),
     h('tr', {}, h('th', {}, 'Rake', h('span', { class: 'mnote' }, 'rear minus front')), h('td', { colspan: 2 }, `${signed(rake * 1000)} mm`)),
     both('Bump stop', stopCell, 'rubber on the damper', TIPS.bump),
@@ -868,8 +871,7 @@ function renderMeasures() {
   });
   el.replaceChildren(
     h('h2', {}, 'Measurements'),
-    h('p', { class: 'cap' }, 'Worked out from the car\'s geometry in your game files. ', h('b', {}, 'Ride height is estimated'),
-      ': it assumes the car sits at its design position on the default setup. Changes follow from the geometry, and the bump stops from their rubber data.'),
+    h('p', { class: 'cap' }, 'Worked out from the car\'s geometry in your game files.'),
     ...warn,
     ...(stopWarnings().length ? [h('p', { class: 'cap' }, APPROX)] : []),
     h('div', { class: 'mwrap' },
@@ -890,7 +892,7 @@ function hintFor(p) {
   if (!w) return '';
   const m = M[w].m;
   switch (p.suffix) {
-    case 'AdjusterRing': return `${mm(m.rideHeight)} ride height (est.)${m.bump?.compression > 0 ? ', on the bump stop' : ''}`;
+    case 'AdjusterRing': return `${mm(m.rideHeight)} ride height${m.bump?.compression > 0 ? ', on the bump stop' : ''}`;
     case 'SpringStiffness': return `${(m.springRate / 1000).toFixed(1)} kN/m at the wheel · ${(Math.sqrt(m.springRate / S.axles[w].sprungMass) / (2 * Math.PI)).toFixed(2)} Hz`;
     case 'Camber': return Math.abs(m.camber - S.current.values[p.id]) > 0.005 ? `${m.camber.toFixed(2)}° at ride height` : '';
     case 'Toe': {

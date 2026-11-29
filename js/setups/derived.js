@@ -5,12 +5,13 @@
 //   setting's length change, the rest of the geometry is the game's.
 // - The toe sign follows the acr-setup-engineer skill's rule: a positive Toe value points the
 //   wheels outwards (toe-out). The rod direction is chosen so that holds.
-// - Ride height is a model. The adjuster ring is the spring seat: raising it lengthens the
-//   coilover by the same amount. The spring holds the corner's sprung weight through the motion
-//   ratio of the geometry. The one unknown, the spring's free length, is fixed by assuming the
-//   car sits at the design position (the hardpoints as stored) with the car's own default
-//   adjuster ring and spring. So *changes* follow from the geometry; the absolute height rests
-//   on that assumption, and the page says "estimated".
+// - The spring is the game's (acr.exe, CustomSuspension::step; research/game-files/FINDINGS.md):
+//   compression = its length at the design position (the hardpoints as stored) + RodLength +
+//   the adjuster ring - its length now. So the free length is the design length + RodLength, and
+//   the ring is a spring seat: it moves neither the damper nor the stops.
+// - Ride height is the game's too: the height above the ground of its ride-height pickup point
+//   (from the car's Blueprint, in setups-data `body`), at each axle. The game puts the hubs at
+//   y = BaseY in the body's frame, so the point sits (pickup y - BaseY) from the wheel centre.
 // - Bump stops are the game's: each suspension names a rubber stop (DA_Bumpstop_NN: length, base
 //   area, taper, Mooney-Rivlin constants C1 and C2) and a gap. With the type the Stratos uses,
 //   OnDamper, the stop sits on the damper and touches once the damper has shortened by the gap
@@ -65,6 +66,8 @@ export class Axle {
     this.sprungMass = this.cornerMass - (this.hub.Mass || 0);
     this.load = this.sprungMass * G;
     this.baseY = car.baseY[which];
+    // the ride-height point relative to the wheel centre at the design position (m, up +)
+    this.rideRef = car.rideRef[which];
     this.track = car.track[which];
     this.spring = {
       carBody: susp.SpringCarAttachmentBody || 'car', carPoint: susp.SpringCarAttachment,
@@ -91,12 +94,11 @@ export class Axle {
       this.corner.solve(0, 0);
     }
     for (const s of Object.values(this.stops)) if (s) s.length0 = this.lineLength(this.design, s.line);
-    // calibrate the free length on the car's own default (the physics asset's hub data); the
-    // stops do not touch at the design position, so the spring alone holds the load there
+    // the car's own default (the physics asset's hub data), the reference for "change from default"
     this.ring0 = this.hub.AdjusterRing ?? 0;
     this.k0 = this.hub.K;
-    const mr0 = this.ratio(0, 0, this.spring);
-    this.freeLength = this.lineLength(this.design, this.spring) - this.ring0 + this.load / (this.k0 * mr0);
+    // as the game sets it: the spring's design length, plus the rod length
+    this.freeLength = this.lineLength(this.design, this.spring) + (this.hub.RodLength || 0);
   }
 
   lineLength(state, line) {
@@ -183,7 +185,7 @@ export class Axle {
     };
     return {
       state, travel,
-      rideHeight: tyreRadius + this.baseY - travel,
+      rideHeight: tyreRadius + this.rideRef - travel,
       rideChange: this.travelAtDefault === undefined ? null : this.travelAtDefault - travel,
       motionRatio: F.mrS,
       wheelRate, springRate,

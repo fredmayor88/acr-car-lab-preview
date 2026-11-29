@@ -49,7 +49,7 @@ factor is fitted, not read — see below.
 - **Number fields:** a bar under each number shows where it sits in the allowed range, with a tick
   at the setup's own value. Drag left or right on the number to scrub the whole range (Shift for
   fine), or click or drag on the bar; a plain click selects the number for typing.
-- **Measurements:** ride height (estimated), change from the car's default, rake, motion ratio,
+- **Measurements:** ride height, change from the car's default, rake, motion ratio,
   wheel rate, ride frequency, camber and toe at ride height, tyre and disc sizes. A **?** beside
   bump stop, droop stop, wheel rate, motion ratio and ride frequency explains them on hover.
 - **Editor:** every setup value, by − / + (Shift: ten steps), arrow keys, or typing. Values are
@@ -83,10 +83,10 @@ How the numbers are made:
   (`vendor/ooz-wasm`, GPL-3.0).
 - **Toe** is the steering rod's length change: the Toe setting in metres. A positive value is
   toe-out (the acr-setup-engineer skill's rule); the kinematics turn it into degrees.
-- **Ride height** is a model: the adjuster ring is the spring seat, the spring carries the corner's
-  sprung weight through the geometry's motion ratio, and the spring's free length is fixed by
-  assuming the car sits at its design position on its own default ring and spring. Changes follow
-  from the geometry; the absolute figure rests on that assumption. The wheel centre sits at the
+- **Ride height** follows the game's code (`research/game-files/FINDINGS.md`): the spring's free
+  length is its design length, the adjuster ring is the spring seat (it moves neither the damper
+  nor the stops), and ride height is the height of the game's own ride-height pickup point (from
+  the car's Blueprint, `body` in `setups-data/`) at each axle. The wheel centre sits at the
   tyre's radius less its squash under the corner's weight (the tyre's vertical stiffness from the
   game at the setup's pressure), so pressure moves the ride height a little too.
 - **Bump stops** are the game's: each suspension names a rubber stop (`DA_Bumpstop_NN`: length,
