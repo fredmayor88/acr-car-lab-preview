@@ -22,7 +22,8 @@ factor is fitted, not read — see below.
   right-drag to move the view, scroll or pinch to zoom, double-click to reset; **Angles ×10**
   makes toe and camber visible.
 - **Press and lift:** always on once the game files are read. Grab a dot over a wheel, or
-  anywhere on the dashed centre line between the axles, and drag: down presses, up lifts; the
+  anywhere on the dashed centre line between the axles, and drag: down presses, up lifts
+  (on the centre line, left and right slides the hand along it); the
   grabbed point follows the hand on a stiff spring, and an arrow shows the force. Let go and the
   car settles on the setup's springs, bump stops, dampers (slow, fast and the game's knee speeds)
   and anti-roll bars, with the game's sprung mass and pitch and roll inertia. **Wheels welded**

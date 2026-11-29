@@ -31,7 +31,7 @@ export class View3D {
     this.pointers = new Map();
     // push mode: grab a lift point and drag it down (press) or up (lift)
     this.mode = 'orbit';
-    this.onGrab = null; this.onPull = null; this.onRelease = null;
+    this.onGrab = null; this.onPull = null; this.onRelease = null; this.onSlide = null;
     this.grab = null;
     this.handForce = 0; // the hand's force on the body (N, up), from the simulation
     this.pan = [0, 0, 0]; // right-button drag moves the view; added to the car-centred target
@@ -68,7 +68,7 @@ export class View3D {
         const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
         const a = this.project(h.at, W, H), b = this.project([h.at[0], h.at[1] + 0.1, h.at[2]], W, H);
         const ppm = a && b ? Math.max(40, Math.hypot(a[0] - b[0], a[1] - b[1]) / 0.1) : 300;
-        this.grab = { x: h.x, z: h.z, y0: e.clientY, ppm, id: e.pointerId };
+        this.grab = { x: h.x, z: h.z, y0: e.clientY, ppm, id: e.pointerId, onLine: !!h.onLine };
         this.onGrab?.(h.x, h.z);
       }
     }
@@ -89,6 +89,8 @@ export class View3D {
     if (!prev) return;
     const cur = [e.clientX, e.clientY];
     if (this.grab && this.grab.id === e.pointerId) {
+      // taken on the centre line, left and right slides the hand along it, front axle to rear
+      if (this.grab.onLine) this.slideAlongLine(cur[0] - this.canvas.getBoundingClientRect().left);
       // down the screen presses, up lifts: the point is pulled towards where the hand is
       this.onPull?.(-(cur[1] - this.grab.y0) / this.grab.ppm);
       this.pointers.set(e.pointerId, cur);
@@ -242,7 +244,24 @@ export class View3D {
     const t = Math.max(0, Math.min(1, ((px - a[0]) * dx + (py - a[1]) * dy) / (dx * dx + dy * dy || 1)));
     if (Math.hypot(a[0] + t * dx - px, a[1] + t * dy - py) > 16) return null;
     const z = zf + (zr - zf) * t;
-    return { x: 0, z, at: this.liftPoint(0, z) };
+    return { x: 0, z, at: this.liftPoint(0, z), onLine: true };
+  }
+
+  /**
+   * The hand on the centre line follows the pointer across the screen: the point of the line
+   * under the pointer's x. Not when the line runs (almost) straight up the screen, as from the
+   * front or the rear, where left and right has nothing to follow.
+   */
+  slideAlongLine(px) {
+    const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
+    const { line, zf, zr } = this.handles();
+    const a = this.project(line[0], W, H), b = this.project(line[1], W, H);
+    if (!a || !b || Math.abs(b[0] - a[0]) < 24) return;
+    const t = Math.max(0, Math.min(1, (px - a[0]) / (b[0] - a[0])));
+    const z = zf + (zr - zf) * t;
+    if (Math.abs(z - this.grab.z) < 1e-4) return;
+    this.grab.z = z;
+    this.onSlide?.(0, z);
   }
 
   drawHandles(ctx, W, H, colours) {

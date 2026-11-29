@@ -134,6 +134,7 @@ export class BodySim {
     for (let i = 0; i < 15; i++) this.advance(0.2);
     for (const c of this.corners) { c.rest = this.travel(c); c.restU = c.u; }
     const s = this.s; s.vy = s.vp = s.vr = 0;
+    this.restPose = { y: s.y, p: s.p, r: s.r };
     for (const c of this.corners) c.v = 0;
   }
 
@@ -193,6 +194,17 @@ export class BodySim {
   /** Grab the body at (x, z): from now on that point is pulled towards its height + `lift`. */
   grab(x, z) { this.push = { x, z, target: this.bodyAt(x, z), base: this.bodyAt(x, z) }; }
   pull(lift) { if (this.push) this.push.target = this.push.base + lift; }
+  /**
+   * Slide the hand to (x, z), keeping how far it has pressed or lifted: the target moves by the
+   * difference of the body's rest height between the two points, so nothing jumps.
+   */
+  moveGrab(x, z) {
+    const p = this.push;
+    if (!p) return;
+    const r = this.restPose;
+    const d = (r.p * z + r.r * x) - (r.p * p.z + r.r * p.x);
+    p.base += d; p.target += d; p.x = x; p.z = z;
+  }
   release() { this.push = null; }
 
   atRest() {

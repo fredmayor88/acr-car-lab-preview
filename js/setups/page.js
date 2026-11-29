@@ -627,6 +627,7 @@ function layout() {
   // the hand reaches 50 cm up and 30 cm down: enough to lift the car clear, and it stays in view
   view.onPull = lift => SIM.sim?.pull(Math.max(-0.3, Math.min(0.5, lift)));
   view.onRelease = () => SIM.sim?.release();
+  view.onSlide = (x, z) => { SIM.sim?.moveGrab(x, z); SIM.dirty = true; };
   if (DEV) window.__setupsView = view; // local testing only: lets a script find the handles
   onThemeChange(() => view.draw());
 }
