@@ -476,9 +476,12 @@ function simFrame(ts) {
  * rest, what it holds, and the tyre's load and squash; the anti-roll bars' forces. At rest, from
  * the static measurements; while pushing, live from the simulation.
  */
+let lastReadout = []; // what the readout showed last, to show again in the other unit
+
 function renderReadout(snap, arb) {
   const box = $('#readout');
   if (!box) return;
+  lastReadout = [snap, arb];
   if (!S.measures) { box.hidden = true; return; }
   box.hidden = false;
   if (!snap) {
@@ -491,7 +494,10 @@ function renderReadout(snap, arb) {
     }
     arb = { front: 0, rear: 0 };
   }
-  const kn = f => `${(Math.abs(f) / 1000).toFixed(2)} kN`;
+  // forces in kN, or as the mass that weighs as much (kg); `kn` shows the size only
+  const inKN = $('#units')?.checked;
+  const force = f => (inKN ? `${(f / 1000).toFixed(2)} kN` : `${Math.round(f / 9.81)} kg`);
+  const kn = f => force(Math.abs(f));
   const row = c => {
     const d = c.fromRest * 1000;
     // +x is the car's left (z forward, y up, seen through this projection): side +1 is the left
@@ -499,8 +505,8 @@ function renderReadout(snap, arb) {
     const travel = Math.abs(d) < 0.5 ? 'at rest' : `${Math.abs(d).toFixed(0)} mm ${d > 0 ? 'compressed' : 'extended'}`;
     // what the rubber stops carry (under 5 N: not touching, as far as anyone can tell)
     const stop = c.stops?.bump > 5 ? `bump ${kn(c.stops.bump)}` : c.stops?.droop > 5 ? `droop ${kn(c.stops.droop)}` : '';
-    return h('tr', {}, h('th', {}, name), h('td', {}, travel), h('td', {}, `${(c.force / 1000).toFixed(2)} kN`),
-      h('td', {}, c.airborne ? h('span', { class: 'air' }, 'in the air') : `${(c.tyre / 1000).toFixed(2)} kN, ${(c.squash * 1000).toFixed(1)} mm`),
+    return h('tr', {}, h('th', {}, name), h('td', {}, travel), h('td', {}, force(c.force)),
+      h('td', {}, c.airborne ? h('span', { class: 'air' }, 'in the air') : `${force(c.tyre)}, ${(c.squash * 1000).toFixed(1)} mm`),
       h('td', { class: stop ? 'onstop' : 'dim' }, stop || '—'));
   };
   const order = [['front', 1], ['front', -1], ['rear', 1], ['rear', -1]]; // left before right
@@ -601,6 +607,8 @@ function layout() {
               h('div', { class: 'viewrow' },
                 h('label', { class: 'exag weld', id: 'weldbox', hidden: true },
                   h('input', { type: 'checkbox', id: 'weld' }), 'Wheels welded'),
+                h('label', { class: 'exag' },
+                  h('input', { type: 'checkbox', id: 'units', onchange: () => renderReadout(...lastReadout) }), 'kN'),
                 h('label', { class: 'exag' },
                   h('input', { type: 'checkbox', id: 'tyres', checked: true, onchange: e => { view.showTyres = e.target.checked; view.draw(); } }), 'Tyres'),
                 h('label', { class: 'exag', id: 'dampbox', hidden: true },

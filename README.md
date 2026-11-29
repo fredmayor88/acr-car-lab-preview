@@ -36,7 +36,7 @@ factor is fitted, not read — see below.
   drawn schematically (the game gives their stiffness, not their shape). Not modelled: tyre
   grip, body flex, large angles. The numbers in the top left (each corner's travel from rest, the
   force through spring and stops, the tyre's load and squash, what a bump or droop stop carries
-  at the wheel, the anti-roll bars) are always
+  at the wheel, the anti-roll bars; in kg, or in kN with **kN** ticked) are always
   there; the ride heights sit outboard of the tyres on the side facing the camera; the help is
   behind the **?** in the bottom left. **Tyres** (on at first) shows or hides the tyres, leaving
   the rims and discs. **Dampers off** leaves the suspension dampers out (the
