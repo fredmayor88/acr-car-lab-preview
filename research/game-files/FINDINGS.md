@@ -55,8 +55,35 @@ snow TM00 146/313.5 mm. Every Pirelli in the game is listed by `extract.py` + th
 - **Toe (m, ±0.001).** Most likely a change of steering-rod length. Through the front geometry, 1 mm
   turns the wheel about 0.5° (steering arm ≈ 0.11 m). The kinematic solve gives the exact figure;
   the sign (in or out) needs one check in game.
-- **Adjuster ring (m).** A spring seat. Ride height *change* follows from it through the motion
-  ratio of the geometry. The *absolute* ride height needs the game's spring model (free length,
-  where the ring is measured from) — to be confirmed against a telemetry reading at two or three
-  ring settings.
+- **Adjuster ring (m): settled from acr.exe (see "Suspension code" below).** A spring seat: it adds
+  to the spring's compression and nothing else. The stops and the damper do not move with it, so
+  the total travel between the stops is the same for every ring; only the split changes.
 - `RodLength`, `ToeOut` in the physics data are unset (default) on the Stratos.
+
+## Suspension code (acr.exe, ACR 0.7), read with `xref.py` + capstone
+
+The physics is Kunos' `ksPhysicsAC` (`dmkunosengine/src/ksPhysicsAC/CustomSuspension.cpp`).
+
+- **Config layout** (from the JSON writer at `0x144ec75d0`, keys `mass`, `bumpStop.up/down`,
+  `rodLength`, `adjusterRing`, `k`, `helperK`, ...): mass +0x00, bump stop up +0x04, down +0x24,
+  rodLength +0x44, adjusterRing +0x48, k +0x4c, helperK +0x50, helperRange +0x54, progressiveK
+  +0x58, toeOut +0x5c, staticCamber +0x60, packerRange +0x64, damper slow/fast bump/rebound
+  +0x70..+0x7c, thresholds +0x80/+0x84. In the suspension object it sits at +0x7d8.
+- **Spring** (`CustomSuspension::step`, `0x144ee4f80`, at `0x144ee56db`):
+  `x = (restLength - length) + rodLength + adjusterRing`, `length` the distance between the
+  spring's two points now; `F = (k + progressiveK * x * c) * x` for `x > 0`, nothing otherwise (a
+  spring never pulls); past `packerRange` a stiff packer adds on. `restLength` (+0x650) is set at
+  init (`0x144ee3120`) to the distance between the spring's points at the design position (all
+  points shifted by one vector, so the distance is the design one). So the free length is the
+  design length + rodLength, and the ring is the compression at the design position.
+- **Damper length** (same function): `(restLength - length) + rodLength` when it shares the spring's
+  line, else its own rest length (+0x658) minus its length. No adjusterRing.
+- **Stops** (init `0x144ee2673`, step calls `0x144ee67f0` with "[CustSusp] bumpstop up/down"): for
+  a stop on the damper, the anchor is placed so the gap to contact is `gap + rodLength` (plus the
+  rubber's length) from the design damper length. No adjusterRing.
+- **Anti-roll bar** (`0x144eb80b0`, "[Car] anti roll"): the two hubs' heights in the body frame,
+  `F = K * (y2 - y1)` along the body's up axis on one hub, the opposite on the other, the reactions
+  on the body. At the wheel, no lever ratio.
+- Consequence for the page: its spring calibration (car at the design position on the default
+  setup) puts the free length 14.5 mm (front) / 18.5 mm (rear) short of the game's; with the game's
+  the default Stratos sits about 25 mm (front) / 19 mm (rear) higher.
