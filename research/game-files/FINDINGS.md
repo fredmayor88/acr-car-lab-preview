@@ -114,3 +114,21 @@ The physics is Kunos' `ksPhysicsAC` (`dmkunosengine/src/ksPhysicsAC/CustomSuspen
   So the setting is the camber at the design position; the suspension's rotation of the hub
   (camber gain) adds to it, and the setting does not change the geometry. The page's "camber at
   ride height" (setting + the kinematic change from the design position) is the game's.
+
+## Toe (acr.exe)
+
+- Setup apply (`0x144efe67d`), per wheel i, copies the physics setup into the wheel's config
+  unchanged: rodLength <- setup +0x38, adjusterRing <- +0x48, k <- "wheelRate" +0x28, dampers,
+  staticCamber <- camber +0x1b8, toeOut <- toe +0x1c8.
+- `CustomSuspension::setSteerLengthOffset` (`0x144ee4420`) hands the steering rod joint (method
+  +0xc0 of the table at `0x149785708`, `0x144f28af0`) its anchors (the inner one moved sideways by
+  the steering) and its length: `design length + toeOut * s`, with `s = -sign(rod outer end z)`
+  (the joint's attachment_outside z, +0x90; z forward from the wheel centre).
+- Stratos: front rod ahead of the wheel (z +0.115) -> s = -1, rear rod behind (z -0.135) -> s = +1.
+  Through the game's geometry (the page's solver, x inboard): +0.001 m Toe = front rod 1 mm shorter
+  -> 0.49 deg toe-in per wheel; rear rod 1 mm longer -> 0.23 deg toe-in. So in the physics a
+  positive Toe is toe-IN on both axles; the sign trick makes that hold whether the rod is ahead of
+  or behind the wheel.
+- Not traced: the game-side code turning the setup screen's TyreSetupData.Toe into the physics
+  setup's toe. If it flips the sign, the screen's positive would be toe-out. The setup engineer's
+  rule (positive = toe-out, "inverted") and the page currently assume that.
