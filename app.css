@@ -577,8 +577,8 @@ body.vresizing,body.vresizing *{cursor:ns-resize !important;user-select:none}
 
 /* the readout's travel bars: each wheel's place between its droop stop (bottom) and bump stop (top) */
 .readrow{display:flex;align-items:stretch;gap:10px}
-.tbars{display:grid;grid-template-columns:repeat(2,9px);grid-auto-rows:1fr;gap:5px;padding:16px 2px 2px} /* as the wheels sit: fronts, then rears */
-.tbar{position:relative;width:9px;min-height:26px;background:var(--line);border-radius:2px;overflow:hidden}
+.tbars{display:grid;grid-template-columns:repeat(2,14px);grid-template-rows:1fr 1fr;gap:4px;padding:2px 0} /* as the wheels sit: fronts, then rears */
+.tbar{position:relative;width:14px;min-height:0;background:var(--line);border-radius:2px;overflow:hidden}
 .tzone{position:absolute;left:0;right:0}
 .bumpzone{background:var(--warn-text);opacity:.45}
 .droopzone{background:var(--accent);opacity:.45}
