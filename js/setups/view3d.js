@@ -581,11 +581,25 @@ export function buildScene(scene, k = 1) {
     const n = pts.length / 2;
     for (let i = 0; i < n; i++) segs.push({ a: pts[i], b: pts[i + n], kind: 'chassis', width: 0.8 });
   }
-  const lowest = which => carPoints[which].reduce((m, p) => (p[1] < m[1] ? p : m), carPoints[which][0]);
-  for (const side of [1, -1]) {
-    const f = carPoints.front.filter(p => Math.sign(p[0]) === side).sort((a, b) => a[1] - b[1])[0] ?? lowest('front');
-    const r = carPoints.rear.filter(p => Math.sign(p[0]) === side).sort((a, b) => a[1] - b[1])[0] ?? lowest('rear');
-    segs.push({ a: f, b: r, kind: 'chassis', width: 0.8 });
+  // along the car: its floor, the flat bottom of the game's collision boxes (level when the body
+  // is). Joining the suspension mounts front to rear instead would slope wherever the rear mounts
+  // sit lower on the body than the front ones, and look like pitch.
+  const floorBoxes = (car.boxes || []).filter(bx => Math.abs((bx.centre[1] - bx.half[1]) - Math.min(...car.boxes.map(q => q.centre[1] - q.half[1]))) < 0.01);
+  if (floorBoxes.length) {
+    const P = bodyPoint(scene);
+    const y = Math.min(...floorBoxes.map(bx => bx.centre[1] - bx.half[1]));
+    const hx = Math.max(...floorBoxes.map(bx => bx.half[0]));
+    const zr0 = Math.min(...floorBoxes.map(bx => bx.centre[2] - bx.half[2]));
+    const zf0 = Math.max(...floorBoxes.map(bx => bx.centre[2] + bx.half[2]));
+    const c = [P(hx, y, zf0), P(-hx, y, zf0), P(-hx, y, zr0), P(hx, y, zr0)];
+    for (let i = 0; i < 4; i++) segs.push({ a: c[i], b: c[(i + 1) % 4], kind: 'chassis', width: 0.8 });
+  } else {
+    const lowest = which => carPoints[which].reduce((m, p) => (p[1] < m[1] ? p : m), carPoints[which][0]);
+    for (const side of [1, -1]) {
+      const f = carPoints.front.filter(p => Math.sign(p[0]) === side).sort((a, b) => a[1] - b[1])[0] ?? lowest('front');
+      const r = carPoints.rear.filter(p => Math.sign(p[0]) === side).sort((a, b) => a[1] - b[1])[0] ?? lowest('rear');
+      segs.push({ a: f, b: r, kind: 'chassis', width: 0.8 });
+    }
   }
   // ground grid
   for (let x = -1.5; x <= 1.5001; x += 0.5) segs.push({ a: [x, 0, -2.4], b: [x, 0, 2.4], kind: 'grid', width: 0.6 });
