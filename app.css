@@ -479,8 +479,8 @@ header:has(.tabs) .subs .sub{margin:0 0 3px}
 
 .viewctl .pushbtn[aria-pressed="true"]{color:var(--accent-text);border-color:var(--accent);background:var(--accent-wash)}
 .simhint{margin:0 0 6px}
-.simtable{border-collapse:collapse;font:11.5px "SF Mono",Menlo,Consolas,monospace;color:var(--fg)}
-.simtable th,.simtable td{padding:1px 8px 1px 0;text-align:left;font-weight:400}
+.simtable{border-collapse:collapse;font:11.5px "SF Mono",Menlo,Consolas,monospace;color:var(--fg);table-layout:fixed;width:77ch}
+.simtable th,.simtable td{padding:1px 8px 1px 0;text-align:left;font-weight:400;white-space:nowrap;overflow:hidden}
 .simtable thead th{color:var(--muted-text)}
 .simtable tbody th{color:var(--muted-text);font-family:-apple-system,"Segoe UI",sans-serif}
 .viewctl .weld[hidden]{display:none}
@@ -577,8 +577,8 @@ body.vresizing,body.vresizing *{cursor:ns-resize !important;user-select:none}
 
 /* the readout's travel bars: each wheel's place between its droop stop (bottom) and bump stop (top) */
 .readrow{display:flex;align-items:stretch;gap:10px}
-.tbars{display:flex;gap:5px;padding:16px 2px 2px}
-.tbar{position:relative;width:9px;min-height:58px;background:var(--line);border-radius:2px;overflow:hidden}
+.tbars{display:grid;grid-template-columns:repeat(2,9px);grid-auto-rows:1fr;gap:5px;padding:16px 2px 2px} /* as the wheels sit: fronts, then rears */
+.tbar{position:relative;width:9px;min-height:26px;background:var(--line);border-radius:2px;overflow:hidden}
 .tzone{position:absolute;left:0;right:0}
 .bumpzone{background:var(--warn-text);opacity:.45}
 .droopzone{background:var(--accent);opacity:.45}

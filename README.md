@@ -46,7 +46,7 @@ factor is fitted, not read — see below.
   the fuel tank (at its position, sized to its 80 litres) are drawn schematically. **Collision boxes** (off at first) shows the boxes the game uses for the body
   hitting things (from the car's Blueprint); their flat bottom is the floor, which stops the body
   when it reaches the ground. **Dampers off** leaves the suspension dampers out (the
-  tyres keep their own damping), to see the springs alone. **Float on top** pins the 3D view to
+  tyres keep their own damping), to see the springs alone. **Float on top** (on at first) pins the 3D view to
   the top of the window (and to the visible part when zoomed) while the editor scrolls under it,
   at the same size unless it would not fit. The bar under the view drags it taller (never shorter
   than the default); double-click the bar for the default size.
@@ -55,7 +55,7 @@ factor is fitted, not read — see below.
 - **Number fields:** a bar under each number shows where it sits in the allowed range, with a tick
   at the setup's own value. Drag left or right on the number to scrub the whole range (Shift for
   fine), or click or drag on the bar; a plain click selects the number for typing.
-- **Measurements:** (**Pin** beside the heading keeps them in a column next to the setup values,
+- **Measurements:** (**Pin** beside the heading, on at first, keeps them in a column next to the setup values,
   below the floating 3D view when it floats) weight on each axle, ride height, change from the car's default, rake, motion ratio,
   wheel rate, ride frequency, camber and toe at ride height, tyre and disc sizes. A **?** beside
   bump stop, droop stop, wheel rate, motion ratio and ride frequency explains them on hover.

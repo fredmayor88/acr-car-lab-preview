@@ -31,6 +31,7 @@ const S = {
   compound: null,
   notes: {}, errors: {},
   saved: '',
+  pinMeasures: true, // the measurements beside the setup values (on at first)
   saveName: null, // what is typed in the name box; null: the default name for the setup shown
 };
 
@@ -556,6 +557,9 @@ function renderReadout(snap, arb) {
   };
   box.replaceChildren(h('div', { class: 'readrow' },
     h('table', { class: 'simtable' },
+      // fixed widths, wide enough for the longest values ("100 mm compressed", "12.00 kN, 50.0 mm",
+      // "droop 11.66 kN"), so the panel keeps its size as the numbers change
+      h('colgroup', {}, ...['12ch', '18ch', '13ch', '19ch', '15ch'].map(w => h('col', { style: `width:${w}` }))),
       h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Suspension'), h('th', {}, 'Spring holds'), h('th', {}, 'Tyre: load, squash'), h('th', {}, 'Stops'))),
       h('tbody', {}, ...order.map(([w, side]) => row(snap.find(c => c.w === w && c.side === side))))),
     h('div', { class: 'tbars' }, ...order.map(([w, side]) => bar(snap.find(c => c.w === w && c.side === side))))),
@@ -676,7 +680,7 @@ function layout() {
                     if (SIM.sim) { SIM.sim.dampers = !e.target.checked; SIM.dirty = true; }
                   } }), 'Dampers off'),
                 h('label', { class: 'exag' },
-                  h('input', { type: 'checkbox', id: 'float',
+                  h('input', { type: 'checkbox', id: 'float', checked: true,
                     onchange: e => setFloat(e.target.checked) }), 'Float on top'))),
             h('div', { class: 'viewempty', id: 'viewempty' }),
             h('div', { class: 'readout', id: 'readout', hidden: true }),
@@ -687,7 +691,9 @@ function layout() {
             resizeBar())),
         h('section', { class: 'measures', id: 'measures' }),
         h('section', { class: 'editor', id: 'editor' }))));
-  sizeView();
+  // the 3D view floats and the measurements are pinned beside the values, at first
+  setFloat(true);
+  setPinMeasures(S.pinMeasures);
   const listOpen = localStorage.getItem('acr-car-lab-setlist') !== 'closed';
   $('#grid').classList.toggle('collapsed', !listOpen);
   view = new View3D($('#view'));
