@@ -847,6 +847,14 @@ function measureRows() {
   };
   const kn = x => `${(x / 1000).toFixed(1)} kN/m`;
   const touching = w => M[w].m.bump && M[w].m.bump.compression > 0;
+  // wheel travel free to a stop, with its share of the travel between the two stops
+  const freeText = (w, free) => {
+    const { bump, droop } = M[w].m;
+    const total = bump && droop ? bump.freeAtWheel + droop.freeAtWheel : null;
+    // resting on the other stop, the wheel is already past its contact point: all of it is free
+    const pct = total > 0 ? ` (${Math.min(100, Math.round(100 * free / total))}%)` : '';
+    return `${Math.round(free * 1000)} mm${pct} of wheel travel free`;
+  };
   const stopCell = w => {
     const b = M[w].m.bump;
     if (!b) return '—';
@@ -854,7 +862,7 @@ function measureRows() {
       return h('span', { class: 'bad' }, `touching: carries ${Math.round(b.share * 100)}% of the weight`,
         h('span', { class: 'dim' }, ` ${Math.round(b.force)} N, ${(b.compression * 1000).toFixed(1)} mm into the rubber`));
     }
-    return `${Math.round(b.freeAtWheel * 1000)} mm of wheel travel free`;
+    return freeText(w, b.freeAtWheel);
   };
   const def = S.data.setups.find(x => x.surface === 'Tarmac');
   const defNote = def ? `${def.name}: ring ${S.axles.front.ring0.toFixed(3)} / ${S.axles.rear.ring0.toFixed(3)} m, ` +
@@ -873,7 +881,7 @@ function measureRows() {
       const d = M[w].m.droop;
       if (!d) return '—';
       if (d.compression > 0) return h('span', { class: 'bad' }, `topped out: pulls down ${Math.round(d.force)} N`);
-      return `${Math.round(d.freeAtWheel * 1000)} mm of wheel travel free`;
+      return freeText(w, d.freeAtWheel);
     }, 'rubber on the damper', TIPS.droop),
     both('Wheel rate', w => touching(w)
       ? h('span', {}, `${kn(M[w].m.wheelRate)} with the bump stop`, h('span', { class: 'dim' }, ` spring alone ${kn(M[w].m.springRate)}`))
