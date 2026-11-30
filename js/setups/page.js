@@ -575,7 +575,7 @@ function setFloat(on) {
 }
 
 let viewHeight = null; // the height dragged with the bar under the view (px); null: the default
-const defaultViewHeight = () => Math.min(innerWidth * 0.56, 460);
+const defaultViewHeight = () => Math.min(innerWidth * 0.62, 540);
 
 /**
  * The view's height: the default, or taller if dragged. Floating, it also has to fit what is on
@@ -663,7 +663,9 @@ function layout() {
               h('div', { class: 'viewrow' },
                 ...['three', 'front', 'side', 'top'].map(v => h('button', { type: 'button', onclick: () => view.setView(v) },
                   { three: '3D', front: 'Front', side: 'Side', top: 'Top' }[v])),
-                h('label', { class: 'exag' }, h('input', { type: 'checkbox', id: 'exag', onchange: e => { view.exaggerate = e.target.checked ? 10 : 1; view.draw(); } }), 'Angles ×10')),
+                h('label', { class: 'exag' }, h('input', { type: 'checkbox', id: 'exag', onchange: e => { view.exaggerate = e.target.checked ? 10 : 1; view.draw(); } }), 'Angles ×10'))),
+            // the display and simulation options, bottom right
+            h('div', { class: 'viewctl viewopts' },
               h('div', { class: 'viewrow' },
                 h('label', { class: 'exag weld', id: 'weldbox', hidden: true },
                   h('input', { type: 'checkbox', id: 'weld' }), 'Wheels welded'),

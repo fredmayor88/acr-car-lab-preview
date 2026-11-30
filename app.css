@@ -399,7 +399,7 @@ header:has(.tabs) .subs .sub{margin:0 0 3px}
 
 .setmain section{margin-bottom:34px}
 .viewpanel{position:relative;padding:0;overflow:hidden}
-#view{display:block;width:100%;height:min(56vw,460px);touch-action:none;cursor:grab}
+#view{display:block;width:100%;height:min(62vw,540px);touch-action:none;cursor:grab}
 #view:active{cursor:grabbing}
 .viewctl{position:absolute;top:10px;right:12px;display:flex;flex-direction:column;align-items:flex-end;gap:6px}
 .viewrow{display:flex;gap:4px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
@@ -532,7 +532,8 @@ body.scrubbing,body.scrubbing *{cursor:ew-resize !important;user-select:none}
 .tipbox b{color:var(--fg-strong)}
 
 /* warnings about the setup, bottom right of the 3D view */
-.warnbox{position:absolute;right:10px;bottom:10px;max-width:340px;padding:8px 11px;font-size:12px;line-height:1.4;
+.viewctl.viewopts{top:auto;bottom:12px}
+.warnbox{position:absolute;right:10px;bottom:44px;max-width:340px;padding:8px 11px;font-size:12px;line-height:1.4;
   color:var(--warn-text);background:var(--bg);border:1px solid var(--warn-text);border-radius:3px;pointer-events:none}
 .warnbox[hidden]{display:none}
 .warnbox p{margin:0 0 3px;font-weight:600}

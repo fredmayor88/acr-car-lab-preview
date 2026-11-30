@@ -118,7 +118,7 @@ export class View3D {
    */
   panBy(dx, dy) {
     const W = this.canvas.clientWidth, H = this.canvas.clientHeight;
-    const f = Math.min(W, H * 1.6) * 1.15 / this.cam.dist; // pixels per metre at the target
+    const f = scaleRef(W, H) / this.cam.dist; // pixels per metre at the target
     const { yaw, pitch } = this.cam;
     const cy = Math.cos(yaw), sy = Math.sin(yaw), cp = Math.cos(pitch), sp = Math.sin(pitch);
     const right = [cy, 0, -sy], up = [-sp * sy, cp, -sp * cy]; // the screen's axes in the world
@@ -146,8 +146,8 @@ export class View3D {
     const z2 = sp * t[1] + cp * z1;
     const depth = dist - z2;
     if (depth < 0.05) return null;
-    const f = Math.min(W, H * 1.6) * 1.15 / depth;
-    return [W / 2 + x1 * f, H * 0.52 - y2 * f, depth];
+    const f = scaleRef(W, H) / depth;
+    return [W / 2 + x1 * f, centreY(H) - y2 * f, depth];
   }
 
   draw() {
@@ -359,6 +359,13 @@ export class View3D {
     ctx.fillText(`${F < 0 ? 'press' : 'lift'} ${Math.round(Math.abs(F))} N (${Math.round(Math.abs(F) / 9.81)} kg)`, p[0] + 12, p[1] - 10);
   }
 }
+
+// The zoom follows the view's size up to ZOOM_REF_H; a taller view shows more around the car
+// rather than a bigger car, and most of the extra height goes above the car, clear of the numbers in
+// the top left (a third below it, clear of the options along the bottom).
+const ZOOM_REF_H = 460;
+const scaleRef = (W, H) => Math.min(W, Math.min(H, ZOOM_REF_H) * 1.6) * 1.15;
+const centreY = H => H - 0.48 * Math.min(H, ZOOM_REF_H) - 0.35 * Math.max(0, H - ZOOM_REF_H); // a third of the extra below, for the options row
 
 const LIFT_HEIGHT = 0.36; // above the body's reference: about the tops of the wheels
 const CG_SNAP = 9; // pixels: how close a grab or a slide comes to a centre-of-mass point to take it
