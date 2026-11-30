@@ -85,8 +85,10 @@ How the numbers are made:
   property names: the layouts were read out of `acr.exe`'s own reflection tables
   (`research/game-files/`). `js/game/` decodes them in the browser, Oodle included
   (`vendor/ooz-wasm`, GPL-3.0).
-- **Toe** is the steering rod's length change: the Toe setting in metres. A positive value is
-  toe-out (the acr-setup-engineer skill's rule); the kinematics turn it into degrees.
+- **Toe** is the steering rod's length change, as the game's code sets it: design length + the
+  Toe setting x -sign(where the rod meets the hub, ahead of or behind the wheel). On the Stratos a
+  positive value is toe-in at both axles (checked in game, ACR 0.7); the kinematics turn it into
+  degrees.
 - **Ride height** follows the game's code (`research/game-files/FINDINGS.md`): the spring's free
   length is its design length, the adjuster ring is the spring seat (it moves neither the damper
   nor the stops), and ride height is the height of the game's own ride-height pickup point (from

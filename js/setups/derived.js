@@ -3,8 +3,10 @@
 // What is exact and what is a model:
 // - Toe and camber come from the kinematics (kinematics.js): the steering rod is the Toe
 //   setting's length change, the rest of the geometry is the game's.
-// - The toe sign follows the acr-setup-engineer skill's rule: a positive Toe value points the
-//   wheels outwards (toe-out). The rod direction is chosen so that holds.
+// - The toe is the game's (acr.exe, CustomSuspension::setSteerLengthOffset; FINDINGS.md): the
+//   steering rod's length is its design length + Toe x s, s = -sign(z of the rod's outer end on the
+//   hub). On the Stratos that makes a positive Toe toe-in at both axles (confirmed in game and in
+//   the running game's memory, ACR 0.7).
 // - The spring is the game's (acr.exe, CustomSuspension::step; research/game-files/FINDINGS.md):
 //   compression = its length at the design position (the hardpoints as stored) + RodLength +
 //   the adjuster ring - its length now. So the free length is the design length + RodLength, and
@@ -85,14 +87,10 @@ export class Axle {
       down: susp.BpDnDef?.stop && onLine(susp.BpDnType) ? { ...susp.BpDnDef.stop, gap: susp.BpDnDef.Gap || 0, line: onLine(susp.BpDnType) } : null,
     };
     this.hasToe = susp.Joints.some(j => j.IsSteeringRod);
-    // design state, then the rod direction that makes a positive Toe value toe-out
+    // design state; the rod's length change per metre of Toe, as the game sets it
     this.design = this.corner.solve(0, 0);
-    this.rodSign = 1;
-    if (this.hasToe) {
-      const longer = this.corner.solve(0, 0.0005);
-      this.rodSign = longer.toeIn < this.design.toeIn ? 1 : -1;
-      this.corner.solve(0, 0);
-    }
+    const rodJoint = susp.Joints.find(j => j.IsSteeringRod);
+    this.rodSign = rodJoint ? (-Math.sign(rodJoint.Attachment_Outside[2]) || 1) : 1;
     for (const s of Object.values(this.stops)) if (s) s.length0 = this.lineLength(this.design, s.line);
     // the car's own default (the physics asset's hub data), the reference for "change from default"
     this.ring0 = this.hub.AdjusterRing ?? 0;
