@@ -541,9 +541,24 @@ function renderReadout(snap, arb) {
       h('td', { class: stop ? 'onstop' : 'dim' }, stop || '—'));
   };
   const order = [['front', 1], ['front', -1], ['rear', 1], ['rear', -1]]; // left before right
-  box.replaceChildren(h('table', { class: 'simtable' },
-    h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Suspension'), h('th', {}, 'Spring holds'), h('th', {}, 'Tyre: load, squash'), h('th', {}, 'Stops'))),
-    h('tbody', {}, ...order.map(([w, side]) => row(snap.find(c => c.w === w && c.side === side))))),
+  // where each wheel is in its travel: droop stop at the bottom, bump stop at the top, the rubber
+  // zones beyond them shaded, a line at the wheel now (rows' order: left to right)
+  const bar = c => {
+    const st = S.axles[c.w].stopTravels();
+    const t = S.measures[c.w].m.travel + c.fromRest;
+    const bump = st.bump ?? t + 0.05, droop = st.droop ?? t - 0.05;
+    const hi = st.bumpEnd ?? bump + 0.02, lo = st.droopEnd ?? droop - 0.02;
+    const y = v => `${(100 * Math.max(0, Math.min(1, (v - lo) / (hi - lo)))).toFixed(1)}%`;
+    return h('div', { class: 'tbar' },
+      h('div', { class: 'tzone bumpzone', style: `bottom:${y(bump)};top:0` }),
+      h('div', { class: 'tzone droopzone', style: `bottom:0;top:calc(100% - ${y(droop)})` }),
+      h('div', { class: 'tnow', style: `bottom:${y(t)}` }));
+  };
+  box.replaceChildren(h('div', { class: 'readrow' },
+    h('table', { class: 'simtable' },
+      h('thead', {}, h('tr', {}, h('th', {}, ''), h('th', {}, 'Suspension'), h('th', {}, 'Spring holds'), h('th', {}, 'Tyre: load, squash'), h('th', {}, 'Stops'))),
+      h('tbody', {}, ...order.map(([w, side]) => row(snap.find(c => c.w === w && c.side === side))))),
+    h('div', { class: 'tbars' }, ...order.map(([w, side]) => bar(snap.find(c => c.w === w && c.side === side))))),
   h('p', { class: 'arbline' }, `Anti-roll bars: front ${kn(arb.front)}, rear ${kn(arb.rear)}`));
 }
 
@@ -924,7 +939,7 @@ function renderMeasures() {
     const m = M[w].m;
     return h('p', { class: 'cap axlewarn' },
       `${cap(w)}: sits on its bump stop. The rubber carries ${Math.round(m.bump.share * 100)}% of the corner's weight, so over bumps the ${w} is much stiffer than its spring alone: ` +
-      `${(m.wheelRate / 1000).toFixed(0)} kN/m at the wheel instead of ${(m.springRate / 1000).toFixed(0)}.`);
+      `${(m.wheelRate / 1000).toFixed(0)} kN/m at the wheel instead of ${(m.springRate / 1000).toFixed(0)} kN/m.`);
   });
   el.replaceChildren(
     h('div', { class: 'mhead' },
@@ -952,7 +967,9 @@ function hintFor(p) {
   if (!w) return '';
   const m = M[w].m;
   switch (p.suffix) {
-    case 'AdjusterRing': return `${mm(m.rideHeight)} ride height${m.bump?.compression > 0 ? ', on the bump stop' : ''}`;
+    case 'AdjusterRing': return m.bump?.compression > 0
+      ? h('span', {}, `${mm(m.rideHeight)} ride height, `, h('span', { class: 'onstop' }, 'on the bump stop'))
+      : `${mm(m.rideHeight)} ride height`;
     case 'SpringStiffness': return `${(m.springRate / 1000).toFixed(1)} kN/m at the wheel · ${(Math.sqrt(m.springRate / S.axles[w].sprungMass) / (2 * Math.PI)).toFixed(2)} Hz`;
     case 'Camber': return Math.abs(m.camber - S.current.values[p.id]) > 0.005 ? `${m.camber.toFixed(2)}° at ride height` : '';
     case 'Toe': {
@@ -1092,7 +1109,7 @@ function setLive(p, v) {
     renderView();
     renderReadout();
     const hint = row.querySelector('.phint');
-    if (hint) hint.textContent = hintFor(p);
+    if (hint) hint.replaceChildren(hintFor(p));
   }));
 }
 

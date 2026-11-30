@@ -129,6 +129,43 @@ export class Axle {
     return out;
   }
 
+  /**
+   * Wheel travels (m, bump +) where each stop's rubber starts to touch and where it is squashed
+   * flat: { bump, bumpEnd, droop, droopEnd } (null where the axle has no such stop). Geometry only:
+   * the same for every setup.
+   */
+  stopTravels() {
+    if (this._stopTravels) return this._stopTravels;
+    const comp = (t, which) => this.stopCompression(this.corner.solve(t, 0))[which];
+    // walk out from the design position in 2 mm steps until the compression passes `target`,
+    // then bisect; null if the geometry runs out first
+    const find = (which, dir, target) => {
+      let a = 0, ca = comp(0, which) - target;
+      for (let i = 1; i <= 150; i++) {
+        const b = dir * i * 0.002;
+        let cb;
+        try { cb = comp(b, which) - target; } catch { break; }
+        if ((ca < 0) !== (cb < 0)) {
+          let lo = a, hi = b, flo = ca;
+          for (let k = 0; k < 30; k++) {
+            const mid = (lo + hi) / 2, fm = comp(mid, which) - target;
+            if ((fm < 0) === (flo < 0)) { lo = mid; flo = fm; } else hi = mid;
+          }
+          return (lo + hi) / 2;
+        }
+        a = b; ca = cb;
+      }
+      return null;
+    };
+    const { up, down } = this.stops;
+    this._stopTravels = {
+      bump: up ? find('up', 1, 0) : null, bumpEnd: up ? find('up', 1, up.Length) : null,
+      droop: down ? find('down', -1, 0) : null, droopEnd: down ? find('down', -1, down.Length) : null,
+    };
+    this.corner.solve(0, 0);
+    return this._stopTravels;
+  }
+
   /** Forces at this travel: spring and stops along their lines, and what they hold at the wheel. */
   forces(travel, rod, ring, k) {
     const st = this.corner.solve(travel, rod);

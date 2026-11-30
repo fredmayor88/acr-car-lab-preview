@@ -37,7 +37,8 @@ factor is fitted, not read — see below.
   flat where they meet the ground); the anti-roll bars are the bold white U across each axle,
   drawn schematically (the game gives their stiffness, not their shape). Not modelled: tyre
   grip, body flex, large angles. The numbers in the top left (each corner's travel from rest, the
-  force through spring and stops, the tyre's load and squash, what a bump or droop stop carries
+  force through spring and stops, the tyre's load and squash, what a bump or droop stop carries, a bar per wheel showing where it is between its droop and bump
+  stops (the rubber zones shaded),
   at the wheel, the anti-roll bars; in kg, or in kN with **kN** ticked) are always
   there; the ride heights sit outboard of the tyres on the side facing the camera; the help is
   behind the **?** in the bottom left. **Tyres** (on at first) shows or hides the tyres, leaving
