@@ -56,7 +56,8 @@ factor is fitted, not read — see below.
   at the setup's own value. Drag left or right on the number to scrub the whole range (Shift for
   fine), or click or drag on the bar; a plain click selects the number for typing.
 - **Measurements:** (**Pin** beside the heading, on at first, keeps them in a column next to the setup values,
-  below the floating 3D view when it floats) weight on each axle, ride height, rake (which end is higher), motion ratio,
+  below the floating 3D view when it floats) weight on each axle, ride height, rake (the floor's height at the rear axle minus at the front, so the body's own pitch: the
+  game's two ride-height points sit at different heights on the body), motion ratio,
   wheel rate, ride frequency, camber and toe at ride height, tyre and disc sizes. A **?** beside
   bump stop, droop stop, wheel rate, motion ratio and ride frequency explains them on hover.
 - **Editor:** every setup value, by − / + (Shift: ten steps), arrow keys, or typing. Values are

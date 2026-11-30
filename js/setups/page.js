@@ -870,7 +870,12 @@ function measureRows() {
   const M = S.measures;
   const both = (label, fn, note, help) => h('tr', {},
     h('th', {}, label, help && tip(...help), note && h('span', { class: 'mnote' }, note)), h('td', {}, fn('front')), h('td', {}, fn('rear')));
-  const rake = M.rear.m.rideHeight - M.front.m.rideHeight;
+  // rake at one reference on the body, the floor (the collision boxes' flat bottom), at each axle:
+  // the game's ride-height points sit at different heights on the body, so their difference is not
+  // the body's pitch
+  const floorAt = w => M[w].m.rideHeight + (S.data.body.floorY - S.data.body.pickup[w][1]);
+  const rake = floorAt('rear') - floorAt('front');
+  const pitchDeg = Math.atan2(rake, S.game.wheelbase) * 180 / Math.PI;
   const toe = w => {
     const t = M[w].m.toeOut;
     if (Math.abs(t) < 0.005) return '0.00°';
@@ -901,8 +906,9 @@ function measureRows() {
       return `${Math.round(axle)} kg (${Math.round(100 * axle / all)} %)`;
     }, `${Math.round(2 * (S.axles.front.cornerMass + S.axles.rear.cornerMass))} kg in all with fuel and crew`),
     both('Ride height', w => mm(M[w].m.rideHeight), null, TIPS.rideHeight),
-    h('tr', {}, h('th', {}, 'Rake', h('span', { class: 'mnote' }, 'rear minus front')), h('td', { colspan: 2 },
-      `${signed(rake * 1000)} mm`, Math.round(rake * 1000) ? h('span', { class: 'dim' }, rake > 0 ? ' (rear higher)' : ' (front higher)') : h('span', { class: 'dim' }, ' (level)'))),
+    h('tr', {}, h('th', {}, 'Rake', h('span', { class: 'mnote' }, 'floor height, rear minus front')), h('td', { colspan: 2 },
+      `${signed(rake * 1000)} mm`, h('span', { class: 'dim' },
+        Math.round(rake * 1000) ? ` (${rake > 0 ? 'rear' : 'front'} higher, ${Math.abs(pitchDeg).toFixed(2)}°)` : ' (level)'))),
     both('Bump stop', stopCell, 'rubber on the damper', TIPS.bump),
     both('Droop stop', w => {
       const d = M[w].m.droop;
