@@ -808,8 +808,8 @@ const TIPS = {
     [h('b', {}, 'Topped out, pulls down … N:'), ' the spring pushes up harder than the car weighs, so the suspension sits fully extended and the stop holds the body down with that force. That wheel cannot drop any further into a dip.'],
   ],
   rideHeight: ['The height above the ground of the point the game itself measures ride height at: one at each axle, set per car in the game files. On the Stratos it sits close to the floor, 219 mm below the front wheel centres and 183 mm below the rear ones. The tyres\' squash under the car\'s weight is included.'],
-  wheelRate: ['How stiff the suspension is at the wheel: the force needed to push the wheel up, per metre. It is lower than the spring\'s own rate because the spring is mounted closer to the pivot than the wheel. This is what the tyre and the road feel.'],
-  motionRatio: ['How far the spring moves for each millimetre of wheel movement. 0.58 means 5.8 mm of spring for 10 mm of wheel. Wheel rate = spring rate × motion ratio², so a low ratio softens a stiff spring a lot.'],
+  wheelRate: ['How stiff the suspension is at the wheel. Think about it as an effective spring rate after taking into account the levers.'],
+  motionRatio: ['How far the spring moves for each millimetre of wheel movement. 0.58 means 5.8 mm of spring for 10 mm of wheel. Wheel rate = spring rate × motion ratio².'],
   frequency: ['How many times per second the car would bounce on that axle\'s springs, without the dampers. Higher means a firmer, busier ride; lower means softer, with more body movement.'],
 };
 const APPROX = 'This is an approximation: if the car drives fine, don\'t worry about it.';
