@@ -638,10 +638,7 @@ function showHelp(on) {
     h('p', {}, 'The car weighs what it does in the game, with 46 litres of fuel and the driver and co-driver aboard '
       + '(drawn where they sit), so it rests as low as it does there: heavier and lower than the car\'s own data says.'),
     h('p', {}, 'Grab a dot over a wheel, or anywhere on the dashed centre line, and drag to move the suspension.'),
-    h('p', {}, 'The bold white U across each axle is its anti-roll bar (drawn to show it; the game gives its stiffness, not its shape). '
-      + 'Its number in the top left is the force it puts on its wheels when the left and right sides travel differently: '
-      + 'it pushes up the side that is more compressed and pulls down the other side by the same amount. '
-      + '0 kN when both sides move together.'));
+    h('p', {}, 'The bold white U across each axle is its anti-roll bar.'));
 }
 
 function toggleHelp() {
