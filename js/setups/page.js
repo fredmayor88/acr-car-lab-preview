@@ -895,17 +895,14 @@ function measureRows() {
     }
     return freeText(w, b.freeAtWheel);
   };
-  const def = S.data.setups.find(x => x.surface === 'Tarmac');
-  const defNote = def ? `${def.name}: ring ${S.axles.front.ring0.toFixed(3)} / ${S.axles.rear.ring0.toFixed(3)} m, ` +
-    `spring ${S.axles.front.k0} / ${S.axles.rear.k0} N/m` : '';
   const rows = [
     both('Weight on the axle', w => {
       const axle = 2 * S.axles[w].cornerMass, all = 2 * (S.axles.front.cornerMass + S.axles.rear.cornerMass);
       return `${Math.round(axle)} kg (${Math.round(100 * axle / all)} %)`;
     }, `${Math.round(2 * (S.axles.front.cornerMass + S.axles.rear.cornerMass))} kg in all with fuel and crew`),
     both('Ride height', w => mm(M[w].m.rideHeight), null, TIPS.rideHeight),
-    both('Change from the default setup', w => `${signed(M[w].m.rideChange * 1000)} mm`, defNote),
-    h('tr', {}, h('th', {}, 'Rake', h('span', { class: 'mnote' }, 'rear minus front')), h('td', { colspan: 2 }, `${signed(rake * 1000)} mm`)),
+    h('tr', {}, h('th', {}, 'Rake', h('span', { class: 'mnote' }, 'rear minus front')), h('td', { colspan: 2 },
+      `${signed(rake * 1000)} mm`, Math.round(rake * 1000) ? h('span', { class: 'dim' }, rake > 0 ? ' (rear higher)' : ' (front higher)') : h('span', { class: 'dim' }, ' (level)'))),
     both('Bump stop', stopCell, 'rubber on the damper', TIPS.bump),
     both('Droop stop', w => {
       const d = M[w].m.droop;
