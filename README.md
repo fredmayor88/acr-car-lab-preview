@@ -1,6 +1,6 @@
 # ACR Car Lab
 
-**â†’ https://fredmayor88.github.io/acr-car-lab/**
+**→ https://fredmayor88.github.io/acr-car-lab/**
 
 Interactive gearing and power charts for 20 cars in Assetto Corsa Rally. Each car has a
 gearing page at **`<slug>/gears/`**: the power and torque curve, every selectable final drive,
@@ -9,18 +9,18 @@ where each gear tops out, shift points, and speed against revs.
 `<slug>/` forwards to `<slug>/gears/`, keeping the hash, for links from before the move.
 
 Every gearing number, and every rev limit, is read from the game's own files. Only the rolling
-factor is fitted, not read â€” see below.
+factor is fitted, not read — see below.
 
 ## Setups tab (in development, Lancia Stratos only)
 
-**`lancia-stratos/setups/`**, reached by the **Gearing Â· Setups** tabs under the car's name.
+**`lancia-stratos/setups/`**, reached by the **Gearing · Setups** tabs under the car's name.
 
 - **Left:** a collapsible list: the game's default setups, and the player's own from the save
   file, flagged when a value is no longer legal in this game version.
 - **3D:** the running gear as a wireframe that moves with the setup: suspension links, springs,
   bump stops above the damper body and droop stops inside it (the game's rubber sizes),
   uprights, tyres at their real width and radius, rims, discs at their real size. Drag to turn,
-  right-drag to move the view, scroll or pinch to zoom, double-click to reset; **Angles Ã—10**
+  right-drag to move the view, scroll or pinch to zoom, double-click to reset; **Angles ×10**
   makes toe and camber visible.
 - **Press and lift:** always on once the game files are read. Grab a dot over a wheel, or
   anywhere on a dashed line (the centre line between the axles, or across an axle from wheel to
@@ -54,10 +54,11 @@ factor is fitted, not read â€” see below.
 - **Number fields:** a bar under each number shows where it sits in the allowed range, with a tick
   at the setup's own value. Drag left or right on the number to scrub the whole range (Shift for
   fine), or click or drag on the bar; a plain click selects the number for typing.
-- **Measurements:** (**Pin** beside the heading keeps them in a column next to the setup values, below the floating 3D view when it floats) weight on each axle, ride height, change from the car's default, rake, motion ratio,
+- **Measurements:** (**Pin** beside the heading keeps them in a column next to the setup values,
+  below the floating 3D view when it floats) weight on each axle, ride height, change from the car's default, rake, motion ratio,
   wheel rate, ride frequency, camber and toe at ride height, tyre and disc sizes. A **?** beside
   bump stop, droop stop, wheel rate, motion ratio and ride frequency explains them on hover.
-- **Editor:** every setup value, by âˆ’ / + (Shift: ten steps), arrow keys, or typing. Values are
+- **Editor:** every setup value, by − / + (Shift: ten steps), arrow keys, or typing. Values are
   checked against the car's legal range and step; options that depend on another choice (disc,
   then calipers, then pads) follow it.
 - **Save setup as:** a name box and button on the right of the save-file line, once the save file
@@ -115,7 +116,7 @@ the local install and save over HTTP; never writes).
 ## Using a gearing page
 
 **Under the car's name**, two lines: gears per set, the number of gear sets and the rev limit;
-then peak power and peak torque with their rpm (power in the unit of the kW Â· hp switch) and the
+then peak power and peak torque with their rpm (power in the unit of the kW · hp switch) and the
 steering lock, lock to lock, read from the car's `DA_<car>` asset (see below).
 
 **The control bar** at the top holds:
@@ -134,18 +135,18 @@ steering lock, lock to lock, read from the car's `DA_<car>` asset (see below).
 
 On a narrow screen the bar collapses to a one-line summary and a button that opens it.
 
-**Power and torque** has a **kW Â· hp** switch in its top right corner. The power axis, the
-peak power label and the readout are in hp by default (metric hp, kW Ã— 1.35962, the unit of the
+**Power and torque** has a **kW · hp** switch in its top right corner. The power axis, the
+peak power label and the readout are in hp by default (metric hp, kW × 1.35962, the unit of the
 car catalogue in acr-setup-engineer); on kW they switch to kW. The curves and the percentages do
 not change.
 
 **Shift points** has its own **Rev floor** and **Rev ceiling** over the chart (the ceiling is
 the same one as the bar's). Each row shows the gear's own ratio beside its number (gearbox
-only, no final drive). A **decimal Â· fraction** switch at the bottom left of the chart writes it
+only, no final drive). A **decimal · fraction** switch at the bottom left of the chart writes it
 as `2.800` or as tooth counts, `42/15`, and **copy** beside it copies every gear's ratio, one
 per line, in the format in force. **Speed against revs** draws one line per gear of the gear set
-selected in the bar. The rolling factor, labelled **Rolling radius factor** (0.8â€“1.1), and the
-**Rev limit** (2000â€“15000 rpm, whole rpm) are editable at the foot of the page, each
+selected in the bar. The rolling factor, labelled **Rolling radius factor** (0.8–1.1), and the
+**Rev limit** (2000–15000 rpm, whole rpm) are editable at the foot of the page, each
 with a reset link.
 
 **Readouts.** With a mouse, hover over Power and torque, Where each gear tops out, Shift
@@ -189,22 +190,22 @@ it load normally and ignore it.
 
 ## How the numbers are made
 
-Speed comes from gearing alone â€” no drag, no slip. Drive passes through three reductions on
+Speed comes from gearing alone — no drag, no slip. Drive passes through three reductions on
 its way from the engine to the wheels:
 
 ```
-engine â†’ primary â†’ gearbox gear â†’ final drive â†’ wheels
+engine → primary → gearbox gear → final drive → wheels
 ```
 
 Every speed on the site is:
 
 ```
-speed (km/h)             = rpm Ã— tyre circumference (m) Ã— 0.06 Ã· total ratio
-total ratio              = primary Ã— gear Ã— final drive
-tyre circumference (m)   = 2Ï€ Ã— free radius Ã— 0.9812
+speed (km/h)             = rpm × tyre circumference (m) × 0.06 ÷ total ratio
+total ratio              = primary × gear × final drive
+tyre circumference (m)   = 2π × free radius × 0.9812
 ```
 
-0.06 turns metres per minute into km/h: Ã— 60 minutes per hour Ã· 1000 metres per kilometre.
+0.06 turns metres per minute into km/h: × 60 minutes per hour ÷ 1000 metres per kilometre.
 This is `kmh`, `totalRatio` and `circumference` in `js/gearing.js`.
 
 **Free radius and rolling factor.** The free radius is the tyre's, read from the game files.
@@ -238,14 +239,14 @@ on the Delta:
 
 ```
 front path ratio = Center Differential Ratio
-rear path ratio  = Center Differential Ratio Ã— Center Ratio to Rear Ã— Differential Ratio Rear
+rear path ratio  = Center Differential Ratio × Center Ratio to Rear × Differential Ratio Rear
 ```
 
 With all four wheels turning at the same road speed, the centre differential's input turns at
-(front output speed + rear output speed)Â Ã·Â 2, so the equivalent final drive is:
+(front output speed + rear output speed) ÷ 2, so the equivalent final drive is:
 
 ```
-final drive = (front path ratio + rear path ratio) Ã· 2
+final drive = (front path ratio + rear path ratio) ÷ 2
 ```
 
 That was measured in game with speed runs on the Delta Integrale, 206 WRC and Impreza. Each
@@ -276,7 +277,7 @@ gearing is its own.
 The site holds no numbers in its code, so a patch only changes `data/` and the generated
 pages.
 
-1. Check out `acr-setup-engineer` **as a sibling of this repo** â€” the exporter writes to
+1. Check out `acr-setup-engineer` **as a sibling of this repo** — the exporter writes to
    `../acr-car-lab` by default:
 
    ```
@@ -311,15 +312,15 @@ pages.
      Fix the note and export again before committing.
 
 3. Check the result before committing:
-   - The export prints `!! <slug>: telemetry measured â€¦ the game files say â€¦` when a stored
+   - The export prints `!! <slug>: telemetry measured … the game files say …` when a stored
      telemetry reading is 100 rpm or more from the game's limiter. The site uses the game's.
      If a patch moves a limiter, the acr-setup-engineer test
      `test_every_car_has_a_game_limiter_and_the_fit_uses_the_one_installed` fails: update that
      car's `game_rpm` in `calibration.json` and refit (below).
    - New cars appear in `data/index.json` and have their own folder.
    - No car lost a surface. Three cars legitimately have four tyre entries instead of five
-     (Alpine A110 1.8: no Sweden; Fiat 124 Abarth Rally and Lancia Fulvia CoupÃ© HF: no
-     Gravel) â€” that's expected, not a regression. What matters is nothing *shrank* versus
+     (Alpine A110 1.8: no Sweden; Fiat 124 Abarth Rally and Lancia Fulvia Coupé HF: no
+     Gravel) — that's expected, not a regression. What matters is nothing *shrank* versus
      the last commit:
 
      ```bash
@@ -338,7 +339,7 @@ pages.
      "
      ```
 
-     Prints nothing if nothing shrank. Any output names the car and the missing surface â€”
+     Prints nothing if nothing shrank. Any output names the car and the missing surface —
      that means a tyre asset stopped resolving.
    - Spot-check one top speed in game. The Stratos on gear set 1, top gear, stock final
      drive, dry tarmac should read 214 km/h. If it has drifted, the rolling factor needs
@@ -383,7 +384,7 @@ submitted by hand, once:
 
 1. Open [Google Search Console](https://search.google.com/search-console) and sign in with the
    Google account you want to own the data.
-2. Add a property, and pick **URL prefix**, not Domain â€” Domain needs DNS records, which a
+2. Add a property, and pick **URL prefix**, not Domain — Domain needs DNS records, which a
    `github.io` subpath cannot have. Enter the address with its trailing slash:
    `https://fredmayor88.github.io/acr-car-lab/`.
 3. Verify with the **HTML file** method. Download the `google<...>.html` file it offers, commit
@@ -391,7 +392,7 @@ submitted by hand, once:
    `https://fredmayor88.github.io/acr-car-lab/google<...>.html`, then press Verify. The HTML tag
    method works too, but the picker is generated, so the tag would have to go into the
    exporter's template. **Done:** `google8024ca1d43961260.html` is in the root, and a test keeps
-   it there â€” removing it un-verifies the property.
+   it there — removing it un-verifies the property.
 4. In the left sidebar open **Sitemaps**. The field is relative to the property, so enter
    `sitemap.xml` and press Submit. It should read *Success* within a few minutes, and
    *21 discovered pages* within a day or so.
@@ -410,8 +411,8 @@ python -m http.server 8000
 # http://localhost:8000/lancia-stratos/gears/
 ```
 
-Tests cover the pure modules â€” the maths, the URL state, touch and hover gestures, tracking,
-the theme, and each chart's layout â€” and the generated pages: every drivetrain page's
+Tests cover the pure modules — the maths, the URL state, touch and hover gestures, tracking,
+the theme, and each chart's layout — and the generated pages: every drivetrain page's
 formulas against the gears page note, that nothing links to the drivetrain pages yet, and the
 copy rules (formulas written out, no personal names).
 
@@ -465,7 +466,7 @@ hand. `test/preview.test.js` runs it for both paths.
 | `data/` | Generated. Never edit by hand. |
 | `index.html` | The car picker. Generated. Never edit by hand. |
 | `sitemap.xml` | The picker and every car's gearing page, absolute. Generated. Never edit by hand. |
-| `robots.txt` | Hand-written, and inert while the site is a project page â€” see Search. |
+| `robots.txt` | Hand-written, and inert while the site is a project page — see Search. |
 | `google8024ca1d43961260.html` | Search Console's verification token. Deleting it un-verifies the property. |
 | `<slug>/gears/index.html` | A car's gearing page. Generated. Never edit by hand. |
 | `<slug>/drivetrain/index.html` | A car's drivetrain page. Static, generated with its prose from `drivetrain_notes.json` in acr-setup-engineer and kept current, but not linked from the site yet and marked noindex: set `PUBLISH_DRIVETRAIN_LINKS = True` in `export_car_data.py` to link them from the picker and each gearing page. Never edit by hand. |
