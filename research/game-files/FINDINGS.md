@@ -129,6 +129,8 @@ The physics is Kunos' `ksPhysicsAC` (`dmkunosengine/src/ksPhysicsAC/CustomSuspen
   -> 0.49 deg toe-in per wheel; rear rod 1 mm longer -> 0.23 deg toe-in. So in the physics a
   positive Toe is toe-IN on both axles; the sign trick makes that hold whether the rod is ahead of
   or behind the wheel.
-- Not traced: the game-side code turning the setup screen's TyreSetupData.Toe into the physics
-  setup's toe. If it flips the sign, the screen's positive would be toe-out. The setup engineer's
-  rule (positive = toe-out, "inverted") and the page currently assume that.
+- Confirmed end to end (2026-11-30): with the Tarmac default and Front Toe -0.001 on the setup
+  screen, the running game's memory holds toeOut = -0.00100 in both front configs (and toe-out is
+  what shows and what the car does). So the screen's value reaches the physics unchanged and, in
+  ACR 0.7, a positive Toe is toe-in. The setup engineer's rule (positive = toe-out, "inverted",
+  added 2026-08-13) does not hold for this version; the page now uses the game's formula.
