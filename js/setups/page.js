@@ -168,6 +168,7 @@ function useGame(game) {
   // the hubs sit at BaseY in the body's frame)
   game.rideRef = Object.fromEntries(['front', 'rear'].map(w => [w, S.data.body.pickup[w][1] - game.baseY[w]]));
   game.boxes = S.data.body.boxes;
+  game.crew = { driverEye: S.data.body.driverEye, coDriverEye: S.data.body.coDriverEye, fuelTank: S.data.body.fuelTank, floorY: S.data.body.floorY };
   S.axles = { front: new Axle(game, 'front'), rear: new Axle(game, 'rear') };
   const def = S.data.setups.find(s => s.surface === 'Tarmac') ?? S.data.setups[0];
   for (const w of ['front', 'rear']) {
@@ -605,6 +606,8 @@ function showHelp(on) {
   $('#helpbtn').setAttribute('aria-expanded', String(on));
   help.replaceChildren(
     h('p', {}, 'Drag to turn the view, right-drag to move it, scroll to zoom, double-click to reset.'),
+    h('p', {}, 'The car weighs what it does in the game, with 46 litres of fuel and the driver and co-driver aboard '
+      + '(drawn where they sit), so it rests as low as it does there: heavier and lower than the car\'s own data says.'),
     h('p', {}, 'Grab a dot over a wheel, or anywhere on the dashed centre line, and drag to move the suspension.'),
     h('p', {}, 'The bold white U across each axle is its anti-roll bar (drawn to show it; the game gives its stiffness, not its shape). '
       + 'Its number in the top left is the force it puts on its wheels when the left and right sides travel differently: '
@@ -857,8 +860,11 @@ function measureRows() {
   const defNote = def ? `${def.name}: ring ${S.axles.front.ring0.toFixed(3)} / ${S.axles.rear.ring0.toFixed(3)} m, ` +
     `spring ${S.axles.front.k0} / ${S.axles.rear.k0} N/m` : '';
   const rows = [
-    both('Weight on the axle', w => `${Math.round(S.game.mass * (w === 'front' ? S.game.frontWeight : 1 - S.game.frontWeight))} kg`,
-      `${Math.round(S.game.mass)} kg in all, ${Math.round(S.game.frontWeight * 100)}% on the front`),
+    both('Weight on the axle', w => `${Math.round(2 * S.axles[w].cornerMass)} kg`,
+      (() => {
+        const f = 2 * S.axles.front.cornerMass, r = 2 * S.axles.rear.cornerMass;
+        return `${Math.round(f + r)} kg in all with fuel and crew: what the springs and wheels carry in the game, ${Math.round(100 * f / (f + r))}% on the front`;
+      })()),
     both('Ride height', w => mm(M[w].m.rideHeight), null, TIPS.rideHeight),
     both('Change from the default setup', w => `${signed(M[w].m.rideChange * 1000)} mm`, defNote),
     h('tr', {}, h('th', {}, 'Rake', h('span', { class: 'mnote' }, 'rear minus front')), h('td', { colspan: 2 }, `${signed(rake * 1000)} mm`)),

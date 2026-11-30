@@ -163,7 +163,7 @@ export class View3D {
     const css = getComputedStyle(c);
     const col = name => css.getPropertyValue(name).trim();
     const colours = { grid: col('--line'), chassis: col('--muted'), link: col('--data'), stop: col('--fg-strong'), arb: col('--fg-strong'),
-      tyre: col('--fg'), box: col('--warn'), disc: col('--warn'), spring: col('--accent'), text: col('--muted-text'), pill: col('--bg'),
+      tyre: col('--fg'), box: col('--warn'), crew: col('--muted-text'), disc: col('--warn'), spring: col('--accent'), text: col('--muted-text'), pill: col('--bg'),
       mark: col('--accent-text') };
     if (!this.scene) return;
     const segs = buildScene(this.scene, this.exaggerate);
@@ -173,6 +173,10 @@ export class View3D {
       if (s.kind === 'box' && !this.showBoxes) continue;
       const a = this.project(s.a, W, H), b = this.project(s.b, W, H);
       if (a && b) lines.push({ a, b, colour: colours[s.kind], width: s.width ?? 1, depth: (a[2] + b[2]) / 2, dash: s.dash });
+    }
+    for (const s of crewSegs(this.scene)) {
+      const a = this.project(s.a, W, H), b = this.project(s.b, W, H);
+      if (a && b) lines.push({ a, b, colour: colours.crew, width: s.width ?? 1.4, depth: (a[2] + b[2]) / 2, dash: s.dash });
     }
     if (this.showBoxes) for (const s of boxSegs(this.scene)) {
       const a = this.project(s.a, W, H), b = this.project(s.b, W, H);
@@ -358,6 +362,65 @@ export class View3D {
 
 const LIFT_HEIGHT = 0.36; // above the body's reference: about the tops of the wheels
 const CG_SNAP = 9; // pixels: how close a grab or a slide comes to a centre-of-mass point to take it
+
+/** A body-frame point (x, y up from the centre of gravity, z forward) on the body as it sits now. */
+function bodyPoint(scene) {
+  const L = layout(scene);
+  const b = scene.body || { y: 0, p: 0, r: 0 };
+  const baseY = z => scene.car.baseY.rear + (scene.car.baseY.front - scene.car.baseY.rear) * (z - L.zr) / (L.zf - L.zr);
+  return (x, y, z) => [x, L.bodyY(z) - baseY(z) + y + b.y + b.p * z + b.r * x, z];
+}
+
+/**
+ * The driver and co-driver as schematic seated figures, heads at their eyes (the game's first-person
+ * camera, mirrored for the co-driver), and the fuel tank as a box of its capacity at its position.
+ */
+function crewSegs(scene) {
+  const crew = scene?.car?.crew;
+  if (!crew) return [];
+  const P = bodyPoint(scene);
+  const segs = [];
+  const line = (a, b, width) => segs.push({ a: P(...a), b: P(...b), width });
+  const add = (p, d) => [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
+  for (const [eye, driving] of [[crew.driverEye, true], [crew.coDriverEye, false]]) {
+    if (!eye) continue;
+    // head: two circles round the eye point
+    const head = add(eye, [0, 0.02, -0.03]);
+    for (const [u, v] of [[[1, 0, 0], [0, 1, 0]], [[0, 0, 1], [0, 1, 0]]]) {
+      const pts = [];
+      for (let i = 0; i <= 16; i++) {
+        const a = (i / 16) * TAU;
+        pts.push(add(head, [0.1 * (Math.cos(a) * u[0] + Math.sin(a) * v[0]), 0.1 * (Math.cos(a) * u[1] + Math.sin(a) * v[1]), 0.1 * (Math.cos(a) * u[2] + Math.sin(a) * v[2])]));
+      }
+      for (let i = 0; i < 16; i++) line(pts[i], pts[i + 1], 1.2);
+    }
+    // seated low, as in a rally car: hips just above the floor, heels on it
+    const floor = crew.floorY ?? eye[1] - 0.8;
+    const neck = add(eye, [0, -0.12, -0.06]);
+    const shoulder = s => add(eye, [s * 0.19, -0.22, -0.1]);
+    const hip = s => [eye[0] + s * 0.12, floor + 0.12, eye[2] - 0.25];
+    const knee = s => add(hip(s), [0, 0.14, 0.42]);
+    const foot = s => [eye[0] + s * 0.12, floor + 0.03, knee(s)[2] + 0.34];
+    line(neck, [eye[0], floor + 0.12, eye[2] - 0.25], 1.6);
+    line(shoulder(1), shoulder(-1), 1.6);
+    line(hip(1), hip(-1), 1.6);
+    for (const s of [1, -1]) {
+      line(shoulder(s), hip(s), 1.4);
+      line(hip(s), knee(s), 1.6); line(knee(s), foot(s), 1.6);
+      // hands: on the wheel for the driver, on the lap for the co-driver
+      const hand = driving ? add(eye, [s * 0.18, -0.28, 0.38]) : add(knee(s), [-s * 0.05, 0.08, -0.12]);
+      const elbow = driving ? add(eye, [s * 0.24, -0.44, 0.12]) : add(shoulder(s), [s * 0.04, -0.3, 0.12]);
+      line(shoulder(s), elbow, 1.2); line(elbow, hand, 1.2);
+    }
+  }
+  if (crew.fuelTank) {
+    const [cx, cy, cz] = crew.fuelTank, h = [0.3, 0.15, 0.225]; // 0.6 x 0.3 x 0.45 m: about its 80 litres
+    const c = [];
+    for (const sx of [-1, 1]) for (const sy of [-1, 1]) for (const sz of [-1, 1]) c.push([cx + sx * h[0], cy + sy * h[1], cz + sz * h[2]]);
+    for (let i = 0; i < 8; i++) for (const bit of [1, 2, 4]) if (!(i & bit)) segs.push({ a: P(...c[i]), b: P(...c[i | bit]), width: 1.2, dash: [2, 3] });
+  }
+  return segs;
+}
 
 /**
  * The game's collision boxes (scene.car.boxes, body frame: x, y up from the centre of gravity,

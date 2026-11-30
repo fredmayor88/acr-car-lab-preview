@@ -153,7 +153,19 @@ def body_from_blueprint(pkg):
         boxes.append({'name': name.split('_GEN_')[0], 'centre': c,
                       'half': [round(ext[0] / 100, 5), round(ext[2] / 100, 5), round(ext[1] / 100, 5)]})
     floor = min(b['centre'][1] - b['half'][1] for b in boxes)
-    return {'pickup': pickup, 'floorY': round(floor, 5), 'boxes': boxes,
+    # the fuel tank's position (a scene component, like the pickups); the driver's eyes: the
+    # first-person camera (camera component: two settings, then RelativeLocation, property 36).
+    # The co-driver has no position of their own in the Blueprint: the driver's, mirrored.
+    b = blob('FuelTank_GEN_VARIABLE')
+    frs, o = _fragments(b)
+    assert frs == [(5, 1)], ('FuelTank', frs)
+    fuel_tank = at(_vec(b, o))
+    b = blob('FirstPerson_GEN_VARIABLE')
+    frs, o = _fragments(b)
+    assert frs == [(4, 2), (36, 1)], ('FirstPerson', frs)
+    eye = at(_vec(b, o + 8))
+    return {'pickup': pickup, 'floorY': round(floor, 5), 'boxes': boxes, 'fuelTank': fuel_tank,
+            'driverEye': eye, 'coDriverEye': [round(-eye[0], 5), eye[1], eye[2]],
             'graphicOffsetCm': [round(v, 4) for v in go]}
 
 

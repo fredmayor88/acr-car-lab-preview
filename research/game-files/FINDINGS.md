@@ -134,3 +134,20 @@ The physics is Kunos' `ksPhysicsAC` (`dmkunosengine/src/ksPhysicsAC/CustomSuspen
   what shows and what the car does). So the screen's value reaches the physics unchanged and, in
   ACR 0.7, a positive Toe is toe-in. The setup engineer's rule (positive = toe-out, "inverted",
   added 2026-08-13) does not hold for this version; the page now uses the game's formula.
+
+## The car at rest in the running game (2026-11-30, Tarmac default, Front Toe -0.001)
+
+- Car object: `totalMassCache` +0x2ed8 = 1036.9 kg (data `MassKG` 822.1, fuel 46 L x 0.74 kg/L =
+  34.0 kg at `fuelTankPos` (0, 0.1115, -0.507) = the Blueprint's FuelTank, `ballastKG` 0; the
+  other 180.8 kg presumably driver and co-driver). Fuel block in the config at +0x98.
+- Standing still (handbrake, slight uphill), every spring sits within half a millimetre of its
+  design length on average (front -0.35, rear +0.3 mm; a +-5 mm diagonal from the road), i.e.
+  x = ring: the car rests at the design position on its default setup. That needs 922 kg sprung,
+  41.4 % front (the cgLocation split); 1036.9 kg less the 164.8 kg of hubs is 872 kg, so ~50 kg
+  are unaccounted (motion ratio 5 % lower in the game, or mass counted differently: the body is
+  two ODE bodies joined by the flex spring).
+- The page takes each corner's sprung load as what the default spring and ring push with at the
+  design position, which reproduces the measured rest.
+- Crew: the driver's eyes = the first-person camera (Blueprint, camera RelativeLocation, property
+  36): (0.249, 0.426, -0.063) m in the body frame, on the left (LHD). No co-driver position in the
+  Blueprint (crew are placed by their animations); the page mirrors the driver.

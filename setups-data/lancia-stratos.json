@@ -109,6 +109,21 @@
     ]
    }
   ],
+  "fuelTank": [
+   0.0,
+   0.1115,
+   -0.507
+  ],
+  "driverEye": [
+   0.24903,
+   0.42596,
+   -0.06269
+  ],
+  "coDriverEye": [
+   -0.24903,
+   0.42596,
+   -0.06269
+  ],
   "graphicOffsetCm": [
    0.0,
    19.3,
@@ -672,20 +687,6 @@
    "wrap": "Pads",
    "dependsOn": "Brakes.Front.Caliper",
    "optionsBy": {
-    "ATE_Porsche_911_S-Type_2x48_ATECaliper00": [
-     {
-      "id": "Type07_Soft",
-      "label": "Soft"
-     },
-     {
-      "id": "Type07_Medium",
-      "label": "Medium"
-     },
-     {
-      "id": "Type07_Hard",
-      "label": "Hard"
-     }
-    ],
     "APLockheed_CP2279_4x44.5_APLockheedCaliper02": [
      {
       "id": "Type13_Soft",
@@ -701,6 +702,20 @@
      }
     ],
     "ATE_Alfa_1750/2000_Wide_2x48_ATECaliper04": [
+     {
+      "id": "Type07_Soft",
+      "label": "Soft"
+     },
+     {
+      "id": "Type07_Medium",
+      "label": "Medium"
+     },
+     {
+      "id": "Type07_Hard",
+      "label": "Hard"
+     }
+    ],
+    "ATE_Porsche_911_S-Type_2x48_ATECaliper00": [
      {
       "id": "Type07_Soft",
       "label": "Soft"
@@ -819,20 +834,6 @@
    "wrap": "Pads",
    "dependsOn": "Brakes.Rear.Caliper",
    "optionsBy": {
-    "ATE_Lancia_Stratos_Wide_2x38_ATECaliper02": [
-     {
-      "id": "Type08_Soft",
-      "label": "Soft"
-     },
-     {
-      "id": "Type08_Medium",
-      "label": "Medium"
-     },
-     {
-      "id": "Type08_Hard",
-      "label": "Hard"
-     }
-    ],
     "APLockheed_CP2271_4x38.1_APLockheedCaliper01": [
      {
       "id": "Type09_Soft",
@@ -844,6 +845,20 @@
      },
      {
       "id": "Type09_Hard",
+      "label": "Hard"
+     }
+    ],
+    "ATE_Lancia_Stratos_Wide_2x38_ATECaliper02": [
+     {
+      "id": "Type08_Soft",
+      "label": "Soft"
+     },
+     {
+      "id": "Type08_Medium",
+      "label": "Medium"
+     },
+     {
+      "id": "Type08_Hard",
       "label": "Hard"
      }
     ]

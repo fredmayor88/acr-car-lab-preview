@@ -63,10 +63,6 @@ export class Axle {
     this.susp = susp;
     this.corner = new Corner(susp);
     this.hub = car.hub[which];
-    const share = which === 'front' ? car.frontWeight : 1 - car.frontWeight;
-    this.cornerMass = car.mass * share / 2;
-    this.sprungMass = this.cornerMass - (this.hub.Mass || 0);
-    this.load = this.sprungMass * G;
     this.baseY = car.baseY[which];
     // the ride-height point relative to the wheel centre at the design position (m, up +)
     this.rideRef = car.rideRef[which];
@@ -97,6 +93,14 @@ export class Axle {
     this.k0 = this.hub.K;
     // as the game sets it: the spring's design length, plus the rod length
     this.freeLength = this.lineLength(this.design, this.spring) + (this.hub.RodLength || 0);
+    // What the springs carry. The game runs the car heavier than its data's MassKG: with fuel
+    // (46 L) and driver and co-driver aboard (1036.9 kg in the running game, against 822.1), and
+    // there, on its own default setup, it rests at the design position (springs within half a
+    // millimetre of their design length, read from the running game). So each corner's sprung
+    // load is what the default spring and ring push with at the design position.
+    this.load = this.forces(0, 0, this.ring0, this.k0).wheel;
+    this.sprungMass = this.load / G;
+    this.cornerMass = this.sprungMass + (this.hub.Mass || 0);
   }
 
   lineLength(state, line) {

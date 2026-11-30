@@ -41,7 +41,8 @@ factor is fitted, not read — see below.
   at the wheel, the anti-roll bars; in kg, or in kN with **kN** ticked) are always
   there; the ride heights sit outboard of the tyres on the side facing the camera; the help is
   behind the **?** in the bottom left. **Tyres** (on at first) shows or hides the tyres, leaving
-  the rims and discs. **Collision boxes** (off at first) shows the boxes the game uses for the body
+  the rims and discs. The driver, co-driver (heads at the game's first-person camera, mirrored for the co-driver) and
+  the fuel tank (at its position, sized to its 80 litres) are drawn schematically. **Collision boxes** (off at first) shows the boxes the game uses for the body
   hitting things (from the car's Blueprint); their flat bottom is the floor, which stops the body
   when it reaches the ground. **Dampers off** leaves the suspension dampers out (the
   tyres keep their own damping), to see the springs alone. **Float on top** pins the 3D view to
@@ -89,7 +90,10 @@ How the numbers are made:
   Toe setting x -sign(where the rod meets the hub, ahead of or behind the wheel). On the Stratos a
   positive value is toe-in at both axles (checked in game, ACR 0.7); the kinematics turn it into
   degrees.
-- **Ride height** follows the game's code (`research/game-files/FINDINGS.md`): the spring's free
+- **Ride height** follows the game's code (`research/game-files/FINDINGS.md`) and the running
+  game: the car carries what its springs carry in the game, with 46 litres of fuel and the crew
+  aboard (it rests at the design position on its default setup, measured in the running game, so
+  each corner's load is what the default spring and ring push with there); the spring's free
   length is its design length, the adjuster ring is the spring seat (it moves neither the damper
   nor the stops), and ride height is the height of the game's own ride-height pickup point (from
   the car's Blueprint, `body` in `setups-data/`) at each axle. The wheel centre sits at the
