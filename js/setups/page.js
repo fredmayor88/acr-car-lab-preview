@@ -893,11 +893,10 @@ function measureRows() {
   const defNote = def ? `${def.name}: ring ${S.axles.front.ring0.toFixed(3)} / ${S.axles.rear.ring0.toFixed(3)} m, ` +
     `spring ${S.axles.front.k0} / ${S.axles.rear.k0} N/m` : '';
   const rows = [
-    both('Weight on the axle', w => `${Math.round(2 * S.axles[w].cornerMass)} kg`,
-      (() => {
-        const f = 2 * S.axles.front.cornerMass, r = 2 * S.axles.rear.cornerMass;
-        return `${Math.round(f + r)} kg in all with fuel and crew: what the springs and wheels carry in the game, ${Math.round(100 * f / (f + r))}% on the front`;
-      })()),
+    both('Weight on the axle', w => {
+      const axle = 2 * S.axles[w].cornerMass, all = 2 * (S.axles.front.cornerMass + S.axles.rear.cornerMass);
+      return `${Math.round(axle)} kg (${Math.round(100 * axle / all)} %)`;
+    }, `${Math.round(2 * (S.axles.front.cornerMass + S.axles.rear.cornerMass))} kg in all with fuel and crew`),
     both('Ride height', w => mm(M[w].m.rideHeight), null, TIPS.rideHeight),
     both('Change from the default setup', w => `${signed(M[w].m.rideChange * 1000)} mm`, defNote),
     h('tr', {}, h('th', {}, 'Rake', h('span', { class: 'mnote' }, 'rear minus front')), h('td', { colspan: 2 }, `${signed(rake * 1000)} mm`)),
