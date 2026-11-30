@@ -556,3 +556,18 @@ body.vresizing,body.vresizing *{cursor:ns-resize !important;user-select:none}
 /* the readout's stops column: a stop carrying load stands out */
 .simtable td.onstop{color:var(--warn-text);font-weight:600}
 .simtable td.dim{color:var(--muted-text)}
+
+/* "Pin" the measurements: two columns under the 3D view, the setup values scrolling on the left and
+   the measurements staying in view on the right (below the floating view when it floats) */
+.mhead{display:flex;align-items:baseline;gap:16px}
+.mhead .pinbox{font-size:12.5px}
+@media (min-width:1100px){
+  .setmain.pinmeasures{display:grid;grid-template-columns:minmax(0,1fr) minmax(330px,44%);column-gap:28px;align-items:start}
+  .setmain.pinmeasures > .viewer{grid-column:1 / -1}
+  .setmain.pinmeasures > .editor{grid-column:1;grid-row:2}
+  .setmain.pinmeasures > .measures{grid-column:2;grid-row:2;position:sticky;top:var(--pin-top,12px);
+    max-height:calc(100vh - var(--pin-top,12px) - 130px);overflow:auto;padding-right:4px} /* short enough to stay put to the page's end */
+  .setmain.pinmeasures .mtable{min-width:0}
+  .setmain.pinmeasures .mtable th,.setmain.pinmeasures .mtable td{padding:5px 7px}
+  .setmain.pinmeasures .measures .cap{font-size:12px}
+}

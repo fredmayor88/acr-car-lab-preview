@@ -572,6 +572,16 @@ function sizeView() {
   let height = Math.max(defaultViewHeight(), viewHeight ?? 0);
   if (floating) height = Math.min(height, (vv?.height ?? innerHeight) * 0.75);
   canvas.style.height = `${Math.round(height)}px`;
+  // the pinned measurements stop just under the floating view, or near the top of the window
+  const main = $('.setmain');
+  if (main) main.style.setProperty('--pin-top', `${floating ? Math.round(viewer.getBoundingClientRect().height) + 10 : 12}px`);
+}
+
+/** Pin the measurements in a column beside the setup values, where they stay in view. */
+function setPinMeasures(on) {
+  S.pinMeasures = on;
+  $('.setmain')?.classList.toggle('pinmeasures', on);
+  sizeView();
 }
 window.visualViewport?.addEventListener('resize', sizeView);
 window.visualViewport?.addEventListener('scroll', sizeView);
@@ -917,7 +927,10 @@ function renderMeasures() {
       `${(m.wheelRate / 1000).toFixed(0)} kN/m at the wheel instead of ${(m.springRate / 1000).toFixed(0)}.`);
   });
   el.replaceChildren(
-    h('h2', {}, 'Measurements'),
+    h('div', { class: 'mhead' },
+      h('h2', {}, 'Measurements'),
+      h('label', { class: 'exag pinbox', title: 'Keep the measurements in view beside the setup values' },
+        h('input', { type: 'checkbox', id: 'pinmeasures', checked: !!S.pinMeasures, onchange: e => setPinMeasures(e.target.checked) }), 'Pin')),
     h('p', { class: 'cap' }, 'Worked out from the car\'s geometry in your game files.'),
     ...warn,
     ...(stopWarnings().length ? [h('p', { class: 'cap' }, APPROX)] : []),
