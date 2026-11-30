@@ -422,6 +422,7 @@ header:has(.tabs) .subs .sub{margin:0 0 3px}
 .tyrectl{margin-top:14px;flex-direction:row;align-items:center;gap:10px;flex-wrap:wrap}
 
 .edhead h2{font-size:19px}
+.edhead .changedline{height:1.5em;line-height:1.5em;white-space:nowrap;overflow:hidden;margin-top:-8px}
 .psection{margin:18px 0 0}
 .psection h3{font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--muted-text);
   margin:0 0 4px;font-weight:600;padding-bottom:6px;border-bottom:1px solid var(--line)}

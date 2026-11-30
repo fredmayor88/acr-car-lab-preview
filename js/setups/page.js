@@ -1148,8 +1148,9 @@ function renderEditor() {
       h('h2', {}, S.current.name),
       h('p', { class: 'cap' }, S.current.kind === 'default' ? `The game's default setup, ACR ${S.data.gameVersion}.`
         : `Your setup for ${S.current.track}, made in ACR ${S.current.version}.`,
-      diff.size ? ` ${diff.size} value${diff.size > 1 ? 's' : ''} changed.` : '',
-      ' Type a value or use − and + (Shift for ten steps, arrow keys in a field).')),
+        ' Type a value or use − and + (Shift for ten steps, arrow keys in a field).'),
+      // its own line, always there (empty while nothing changed), so the header keeps its height
+      h('p', { class: 'cap changedline' }, diff.size ? `${diff.size} value${diff.size > 1 ? 's' : ''} changed.` : '')),
     ...sections.map(s => h('div', { class: 'psection' }, h('h3', {}, s.name), ...s.rows)));
   if (focused) document.getElementById(focused)?.focus();
 }
