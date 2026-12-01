@@ -66,19 +66,15 @@ factor is fitted, not read — see below.
 - **Save setup as:** a name box and button on the right of the save-file line, once the save file
   is open. The setup is saved for the stage of the setup being edited (for a game default, the
   stage of the most recent setup in the file) and its surface. It adds the setup to
-  `CarSetupsDataSaveSlot.sav` as a new entry; nothing already in the file changes. By default the page downloads the updated file, for the player to
-  swap in with the game closed, keeping the old one as the backup. With a folder link (below) it
-  writes straight into the game instead, after a copy goes to `SaveGames\CarLabBackups\`.
+  `CarSetupsDataSaveSlot.sav` as a new entry; nothing already in the file changes. The page downloads the updated file, for the player to
+  swap in with the game closed, keeping the old one as the backup.
 
 The tab needs no game files from the player: the car (geometry, tyres, discs) ships with the
-site as `setups-data/<slug>.game.json`. Only the save file comes from the player's PC. Chrome
-refuses the File System Access API (the folder picker) for AppData, so:
-
-- **Save file:** an ordinary file picker for `CarSetupsDataSaveSlot.sav`; saving downloads. Any
-  browser.
-- **Folder link (optional, Chrome and Edge):** a directory junction to SaveGames
-  (`mklink /J "%USERPROFILE%\ACR-SaveGames" "%LOCALAPPDATA%\acr\Saved\SaveGames"`), picked with the
-  folder picker, may be allowed where SaveGames itself is not. Then saving writes in place.
+site as `setups-data/<slug>.game.json`. Only the save file comes from the player's PC, through an
+ordinary file picker for `CarSetupsDataSaveSlot.sav`; saving downloads the updated file. Any
+browser. (Writing straight into the game is not possible from a web page: Chrome refuses
+`%LOCALAPPDATA%` to the folder picker, and refuses a directory junction to it as containing
+system files.)
 
 How the numbers are made:
 

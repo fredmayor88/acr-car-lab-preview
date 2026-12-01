@@ -472,12 +472,6 @@ header:has(.tabs) .subs .sub{margin:0 0 3px}
 .gamebar .conn{flex-basis:100%}
 .linkbtn{font:inherit;font-size:12px;color:var(--accent-text);background:none;border:0;cursor:pointer;
   padding:2px 4px;text-decoration:underline;text-underline-offset:2px}
-.linkhelp{flex-basis:100%;font-size:12px;color:var(--muted-text);max-width:820px}
-.linkhelp summary{cursor:pointer;color:var(--accent-text)}
-.linkhelp p{margin:8px 0}
-.linkhelp pre{font:12px "SF Mono",Menlo,Consolas,monospace;color:var(--fg);background:var(--surface);
-  border:1px solid var(--line);border-radius:2px;padding:8px 10px;overflow-x:auto;user-select:all}
-.linkhelp code{font:11.5px "SF Mono",Menlo,Consolas,monospace}
 
 .viewctl .pushbtn[aria-pressed="true"]{color:var(--accent-text);border-color:var(--accent);background:var(--accent-wash)}
 .simhint{margin:0 0 6px}
