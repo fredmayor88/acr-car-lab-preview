@@ -250,6 +250,9 @@ async function saveToGame({ name, track, surface }, msg) {
   }
 }
 
+/** A stage's name in the game (from the game's stage list), or its id when the list lacks it. */
+const stageName = id => S.stages.find(st => st.id === id)?.name ?? id;
+
 /** Every surface a setup can be saved for: the stages' own, in the order they first appear. */
 const allSurfaces = () => [...new Set(S.stages.flatMap(st => st.surfaces))];
 
@@ -741,7 +744,7 @@ function renderList() {
     const bad = problems(S.data.params, v).length;
     const old = !s.version.startsWith(S.data.gameVersion + '.');
     return item({ kind: 'save', key: s.time.getTime() + s.name }, s.name,
-      `${s.track}${s.surface ? ' · ' + s.surface : ''} · ${s.time.toLocaleDateString()}`,
+      `${stageName(s.track)}${s.surface ? ' · ' + s.surface : ''} · ${s.time.toLocaleDateString()}`,
       old ? `Made in ACR ${s.version.split('.').slice(0, 2).join('.')}${bad ? `: ${bad} value${bad > 1 ? 's' : ''} no longer legal` : ''}` : bad ? `${bad} value${bad > 1 ? 's' : ''} not legal` : '');
   });
   el.replaceChildren(toggle,
