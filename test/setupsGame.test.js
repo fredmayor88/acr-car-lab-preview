@@ -20,6 +20,18 @@ test('every car with setups data ships its game data, for the same game version'
   }
 });
 
+test('the stages: every one has a name and a surface, and every stage in a sample save is one of them', () => {
+  for (const slug of slugs) {
+    const { stages } = json(`setups-data/${slug}.game.json`);
+    assert.ok(stages.length >= 10, slug);
+    for (const s of stages) assert.ok(s.id && s.name && s.surfaces.length, JSON.stringify(s));
+    const ids = new Set(stages.map(s => s.id));
+    for (const id of ['MonteCarloS1Bollene', 'SwedenS1Vargasen', 'WalesS4HafrenSouth', 'Saverne', 'LivignoTestTrack01']) {
+      assert.ok(ids.has(id), id);
+    }
+  }
+});
+
 test('every disc a setup can pick has its size in the game data', () => {
   for (const slug of slugs) {
     const data = json(`setups-data/${slug}.json`);
@@ -39,7 +51,7 @@ test('the page loads the shipped data and has no game-file reader of its own', (
 const PAKS = 'C:/Program Files (x86)/Steam/steamapps/common/Assetto Corsa Rally/acr/Content/Paks';
 test('the shipped game data is what the reader gets from the installed game', { skip: !existsSync(PAKS) && 'needs the game install' }, async () => {
   const { decompress } = await import('../vendor/ooz-wasm/index.js');
-  const { Paks, loadCar } = await import('../js/game/gameData.js');
+  const { Paks, loadCar, loadStages } = await import('../js/game/gameData.js');
   const schemas = json('js/game/schemas.json');
   const paks = new Paks({ names: async () => readdirSync(PAKS), file: async n => openAsBlob(join(PAKS, n)) }, decompress);
   for (const slug of slugs) {
@@ -49,5 +61,6 @@ test('the shipped game data is what the reader gets from the installed game', { 
     // through JSON, as the file holds it: undefined fields drop out the same way
     assert.deepEqual(json(`setups-data/${slug}.game.json`).car, JSON.parse(JSON.stringify(car)),
       `${slug}: the install differs from the shipped data; run node tools/build_setups_game.mjs`);
+    assert.deepEqual(json(`setups-data/${slug}.game.json`).stages, await loadStages(paks, schemas), `${slug}: stages`);
   }
 });

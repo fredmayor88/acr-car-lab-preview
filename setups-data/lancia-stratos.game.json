@@ -809,5 +809,99 @@
     "effRadius": 0.11599999666213989
    }
   }
- }
+ },
+ "stages": [
+  {
+   "id": "Munster",
+   "name": "Vallée de Munster",
+   "location": "Alsace",
+   "surfaces": [
+    "Tarmac"
+   ]
+  },
+  {
+   "id": "Saverne",
+   "name": "Saverne",
+   "location": "Alsace",
+   "surfaces": [
+    "Tarmac"
+   ]
+  },
+  {
+   "id": "WalesS4HafrenSouth",
+   "name": "Hafren South",
+   "location": "Wales",
+   "surfaces": [
+    "Gravel"
+   ]
+  },
+  {
+   "id": "WalesS3HafrenNorth",
+   "name": "Hafren North",
+   "location": "Wales",
+   "surfaces": [
+    "Gravel"
+   ]
+  },
+  {
+   "id": "LivignoTestTrack01",
+   "name": "Ice Track",
+   "location": "Livigno Circuit",
+   "surfaces": [
+    "Gravel",
+    "Snow"
+   ]
+  },
+  {
+   "id": "MonteCarloS1Bollene",
+   "name": "Col de Turini",
+   "location": "Monte Carlo",
+   "surfaces": [
+    "Tarmac"
+   ]
+  },
+  {
+   "id": "MonteCarloS2Sisteron",
+   "name": "Sisteron",
+   "location": "Monte Carlo",
+   "surfaces": [
+    "Tarmac"
+   ]
+  },
+  {
+   "id": "GreeceS4Loutraki",
+   "name": "Loutraki",
+   "location": "Greece",
+   "surfaces": [
+    "Gravel"
+   ]
+  },
+  {
+   "id": "GreeceS3Elatia",
+   "name": "Elatia",
+   "location": "Greece",
+   "surfaces": [
+    "Gravel",
+    "Tarmac"
+   ]
+  },
+  {
+   "id": "SwedenS1Vargasen",
+   "name": "Vargåsen",
+   "location": "Sweden",
+   "surfaces": [
+    "Gravel",
+    "Snow"
+   ]
+  },
+  {
+   "id": "SwedenS3Fredriksberg",
+   "name": "Fredriksberg",
+   "location": "Sweden",
+   "surfaces": [
+    "Gravel",
+    "Snow"
+   ]
+  }
+ ]
 }

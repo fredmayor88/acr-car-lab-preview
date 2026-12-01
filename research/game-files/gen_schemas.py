@@ -39,6 +39,8 @@ ROOTS = {
     'TyreCompoundAsset': R['0x1497bbb50']['props'],
     'DBWheelsSet': None, 'DBWheel': None, 'DBTire': None, 'TyreData': None, 'DBDisc': None,
     'DBCaliper': None, 'DBPad': None, 'DBReferencesList': None,
+    # the stages a setup can be saved for (the Setups tab's save dialog)
+    'DBTrack': None, 'DBTrackVariant': None, 'DBTrackLocation': None,
 }
 out, todo = {}, list(ROOTS)
 def slim(p):

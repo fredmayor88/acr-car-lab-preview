@@ -63,10 +63,13 @@ factor is fitted, not read — see below.
 - **Editor:** every setup value, by − / + (Shift: ten steps), arrow keys, or typing. Values are
   checked against the car's legal range and step; options that depend on another choice (disc,
   then calipers, then pads) follow it.
-- **Save setup as:** a name box and button on the right of the save-file line, once the save file
-  is open. The setup is saved for the stage of the setup being edited (for a game default, the
-  stage of the most recent setup in the file) and its surface. It adds the setup to
-  `CarSetupsDataSaveSlot.sav` as a new entry; nothing already in the file changes. The page downloads the updated file, for the player to
+- **Save setup…:** a button on the right of the save-file line, once the save file is open. It
+  opens a dialog for the setup's name, the stage it is for and its surface. The stages are the
+  game's own (`DT_Tracks`, named from `ST_Track`, shipped in `setups-data/<slug>.game.json`),
+  grouped by rally; the dialog starts at the edited setup's stage (for a game default, the most
+  recent setup's) and lists the stage's own surfaces first (from its variants), then the others,
+  which the game also accepts. It adds the setup to `CarSetupsDataSaveSlot.sav` as a new entry;
+  nothing already in the file changes. The page downloads the updated file, for the player to
   swap in with the game closed, keeping the old one as the backup.
 
 The tab needs no game files from the player: the car (geometry, tyres, discs) ships with the

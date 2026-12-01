@@ -7,7 +7,7 @@
 
 import { parseToc, readChunk } from './iostore.js';
 import { importedPackage, parsePackage } from './zen.js';
-import { dataTableRows, decodeAsset } from './unversioned.js';
+import { dataTableRows, decodeAsset, stringTable } from './unversioned.js';
 
 const MOUNT = '../../../acr/Content/';
 
@@ -57,6 +57,7 @@ export class Paks {
 const TABLES = {
   WheelsSets: ['DT_WheelsSets', 'DBWheelsSet'], Wheels: ['DT_Wheels', 'DBWheel'],
   Tires: ['DT_Tires', 'DBTire'], Discs: ['DT_Discs', 'DBDisc'],
+  Tracks: ['DT_Tracks', 'DBTrack'], TracksVariants: ['DT_TracksVariants', 'DBTrackVariant'],
 };
 
 async function table(paks, schemas, key) {
@@ -179,4 +180,27 @@ export async function loadCar(paks, schemas, cfg) {
     compounds,
     discs: discSizes,
   };
+}
+
+/**
+ * The stages a setup can be saved for, as the save file names them: one per DT_Tracks row (a
+ * setup belongs to a stage, not to one of its variants), with the game's English name, and the
+ * surfaces its variants run on, the one the game's setup screen starts from first.
+ * -> [{ id, name, location, surfaces: ['Tarmac', ...] }], in the table's order.
+ */
+export async function loadStages(paks, schemas) {
+  await paks.load();
+  const [tracks, variants] = await Promise.all(['Tracks', 'TracksVariants'].map(k => table(paks, schemas, k)));
+  const st = paks.find('/ContentTexts/ST_Track.uasset');
+  const strings = st ? stringTable(await paks.package(st)) : {};
+  const text = t => (t && typeof t === 'object' ? strings[t.key] : t) || null;
+  return Object.entries(tracks).map(([id, t]) => {
+    const vs = (t.Variants || []).map(v => variants[v.Row]).filter(Boolean);
+    const surfaces = [];
+    const add = s => { if (s && !surfaces.includes(s)) surfaces.push(s); };
+    for (const v of vs) add(v.CarSetupDefaultSurfaceType?.Row);
+    for (const v of vs) for (const [s] of v.SurfaceTypes || []) add(s?.Row);
+    const loc = t.Location?.Row ?? null;
+    return { id, name: text(t.Name) ?? id, location: strings[`TRACK_LOCATION_${(loc || '').toUpperCase()}`] ?? loc, surfaces };
+  });
 }

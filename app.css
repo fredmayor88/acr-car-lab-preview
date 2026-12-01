@@ -538,10 +538,23 @@ body.scrubbing,body.scrubbing *{cursor:ew-resize !important;user-select:none}
 
 /* "Save setup as", on the right of the save-file line */
 .saveas{display:flex;align-items:center;gap:8px;margin-left:auto;flex-wrap:wrap}
-.saveas input{font:inherit;font-size:12.5px;padding:7px 9px;width:220px;border:1px solid var(--line);border-radius:2px;
-  background:var(--field);color:var(--fg)}
 .saveas .savemsg{margin:0;flex-basis:100%;max-width:560px;text-align:right;margin-left:auto}
 .saveas .savemsg:empty{display:none}
+/* the save dialog: name, stage and surface */
+.savedlg{border:1px solid var(--line);border-radius:3px;background:var(--bg);color:var(--fg);
+  padding:22px 24px 18px;width:min(460px,92vw);font-size:13px}
+.savedlg::backdrop{background:rgba(0,0,0,.5)}
+.savedlg h2{margin:0 0 16px;font-size:17px;color:var(--fg-strong)}
+.savedlg label{display:grid;grid-template-columns:70px minmax(0,1fr);align-items:center;gap:12px;margin:0 0 10px}
+.savedlg label span{color:var(--muted-text)}
+.savedlg input,.savedlg select{width:100%;box-sizing:border-box}
+.savedlg input{font:inherit;padding:7px 9px;border:1px solid var(--line);border-radius:2px;
+  background:var(--field);color:var(--fg)}
+.savedlg input:focus-visible,.savedlg select:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.savedlg .hint{margin:12px 0 0;line-height:1.45}
+.savedlg .savemsg{margin:10px 0 0}
+.savedlg .savemsg:empty{display:none}
+.dlgbtns{display:flex;justify-content:flex-end;align-items:center;gap:14px;margin-top:16px}
 
 /* the bar under the 3D view: drag to make the view taller */
 .vresize{position:absolute;left:0;right:0;bottom:0;height:9px;cursor:ns-resize;touch-action:none}

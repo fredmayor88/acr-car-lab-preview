@@ -24,6 +24,7 @@ const SITE = new URL('../../', import.meta.url);
 const S = {
   data: null,
   game: null,
+  stages: [], // [{ id, name, location, surfaces }]: what a setup can be saved for
   axles: null, measures: null,
   saveStatus: 'idle', saveError: '', save: null, mine: [], saveFile: null,
   current: null, // { kind: 'default'|'save', key, name, base, values }
@@ -31,7 +32,7 @@ const S = {
   notes: {}, errors: {},
   saved: '',
   pinMeasures: true, // the measurements beside the setup values (on at first)
-  saveName: null, // what is typed in the name box; null: the default name for the setup shown
+  saveName: null, // what is typed in the save dialog's name box; null: the default name for the setup shown
 };
 
 const h = (tag, attrs = {}, ...kids) => {
@@ -72,6 +73,7 @@ async function boot() {
   layout();
   pick({ kind: 'default', key: data.setups[0].name });
   useGame(game.car);
+  S.stages = game.stages ?? [];
   if (DEV) {
     useSave(new Uint8Array(await (await fetch('/__save')).arrayBuffer()), { name: 'dev', time: new Date() });
   }
@@ -178,15 +180,13 @@ function download(bytes, name) {
   setTimeout(() => URL.revokeObjectURL(url), 60000);
 }
 
-async function saveToGame() {
-  const name = $('#save-name').value.trim();
-  const { track, surface } = saveTarget();
-  const msg = $('#save-msg');
-  if (DEV) return say(msg, 'Development mode reads the save file but never writes it.', true);
+/** Add the setup being edited to the save file and download it. `msg` shows why not; -> saved? */
+async function saveToGame({ name, track, surface }, msg) {
+  if (DEV) return say(msg, 'Development mode reads the save file but never writes it.', true), false;
   const bad = problems(S.data.params, S.current.values);
-  if (!name) return say(msg, 'Give the setup a name.', true);
-  if (bad.length) return say(msg, `Fix ${bad.length} value${bad.length > 1 ? 's' : ''} first.`, true);
-  if (!track) return say(msg, 'Not saved: there is no stage to save it for yet. Save one setup in the game first.', true);
+  if (!name) return say(msg, 'Give the setup a name.', true), false;
+  if (bad.length) return say(msg, `Fix ${bad.length} value${bad.length > 1 ? 's' : ''} first.`, true), false;
+  if (!track) return say(msg, 'Pick a stage.', true), false;
   try {
     const base = S.save;
     const versions = listSetups(base).map(s => s.version).filter(v => /^\d+\.\d+/.test(v));
@@ -201,13 +201,66 @@ async function saveToGame() {
     useSave(bytes, { name: SAVE_FILE, time: new Date(), downloaded: true });
     S.saved = `Downloaded ${SAVE_FILE} with "${name}" added. With the game closed: move the old ${SAVE_FILE} out of ${SAVES_PATH} into a folder of your own (that is your backup), then copy the downloaded one in.`;
     renderAll();
+    return true;
   } catch (e) {
     say(msg, `Not saved: ${e.message}`, true);
+    return false;
   }
 }
 
+/** Every surface a setup can be saved for: the stages' own, in the order they first appear. */
+const allSurfaces = () => [...new Set(S.stages.flatMap(st => st.surfaces))];
+
 /**
- * Which stage and surface a new setup is saved for: those of the setup being edited; for a game
+ * The save dialog: the setup's name, the stage it is for and its surface. The stage starts at the
+ * edited setup's own (for a game default, the most recent setup's), the surface at the setup's
+ * own where the stage runs on it, else the stage's first. The stage's surfaces are listed first;
+ * the others follow, as the game also lets a setup be saved for them.
+ */
+function openSaveDialog() {
+  S.saved = '';
+  renderStatus();
+  const target = saveTarget();
+  const stage = id => S.stages.find(st => st.id === id);
+  const name = h('input', { type: 'text', id: 'save-name', maxlength: 40, autocomplete: 'off',
+    value: S.saveName ?? defaultSaveName(), oninput: e => { S.saveName = e.target.value; } });
+  const locations = [...new Set(S.stages.map(st => st.location))];
+  const stageSel = h('select', { id: 'save-stage' }, ...locations.map(loc => h('optgroup', { label: loc ?? '' },
+    ...S.stages.filter(st => st.location === loc).map(st => h('option', { value: st.id }, st.name)))));
+  stageSel.value = stage(target.track) ? target.track : S.stages[0]?.id ?? '';
+  const surfSel = h('select', { id: 'save-surface' });
+  const fillSurfaces = want => {
+    const own = stage(stageSel.value)?.surfaces ?? [];
+    const opts = [...own, ...allSurfaces().filter(x => !own.includes(x))];
+    surfSel.replaceChildren(...opts.map(x => h('option', { value: x }, x)));
+    surfSel.value = own.includes(want) ? want : own[0] ?? opts[0] ?? '';
+  };
+  fillSurfaces(target.surface);
+  stageSel.addEventListener('change', () => fillSurfaces(surfSel.value));
+  const err = h('p', { class: 'savemsg', role: 'status' });
+  const dlg = h('dialog', { class: 'savedlg', 'aria-labelledby': 'savedlg-title' },
+    h('form', { onsubmit: async e => {
+      e.preventDefault();
+      if (await saveToGame({ name: name.value.trim(), track: stageSel.value, surface: surfSel.value }, err)) dlg.close();
+    } },
+      h('h2', { id: 'savedlg-title' }, 'Save setup'),
+      h('label', {}, h('span', {}, 'Name'), name),
+      h('label', {}, h('span', {}, 'Stage'), stageSel),
+      h('label', {}, h('span', {}, 'Surface'), surfSel),
+      h('p', { class: 'hint' }, 'Downloads your save file with this setup added as a new one; nothing already there changes. Then, with the game closed, you swap it in for the old one and keep the old one as your backup.'),
+      h('p', { class: 'hint' }, 'Played since you opened the file? Open it again first, or those changes are not in the download.'),
+      err,
+      h('div', { class: 'dlgbtns' },
+        h('button', { type: 'button', class: 'linkbtn', onclick: () => dlg.close() }, 'Cancel'),
+        h('button', { type: 'submit', class: 'act' }, 'Save and download'))));
+  dlg.addEventListener('close', () => dlg.remove());
+  document.body.append(dlg);
+  dlg.showModal();
+  name.select();
+}
+
+/**
+ * Where the save dialog starts: the stage and surface of the setup being edited; for a game
  * default, the stage of the most recent setup in the save file and the default's surface.
  */
 function saveTarget() {
@@ -624,12 +677,7 @@ function renderStatus() {
     error: [openBtn('Open save file'), h('span', { class: 'bad' }, S.saveError)],
   }[S.saveStatus];
   const saveAs = S.saveStatus === 'ready' && S.current && h('span', { class: 'saveas' },
-    h('input', { id: 'save-name', type: 'text', maxlength: 40, 'aria-label': 'Name of the new setup',
-      value: S.saveName ?? defaultSaveName(), oninput: e => { S.saveName = e.target.value; } }),
-    h('button', { type: 'button', class: 'act', onclick: saveToGame }, 'Save setup as'),
-    tip('Downloads your save file with this setup added as a new one; nothing already there changes. Then, with the game closed, you swap it in for the old one and keep the old one as your backup.',
-      'Played since you opened the file? Open it again first, or those changes are not in the download.',
-      saveTarget().track ? `It is saved for ${saveTarget().track}.` : ''),
+    h('button', { type: 'button', class: 'act', onclick: openSaveDialog }, 'Save setup…'),
     h('span', { class: 'savemsg' + (S.saved ? ' good' : ''), id: 'save-msg', role: 'status' }, S.saved));
   el.replaceChildren(h('div', { class: 'conn' }, ...s.filter(Boolean), saveAs));
 }

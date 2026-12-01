@@ -3,7 +3,8 @@
 // The same reader the page used to run in the player's browser (js/game/, Oodle through
 // vendor/ooz-wasm), run once here instead, so the page needs no game files at all: mass,
 // wheelbase, track, the hub data, the suspension hardpoints with their bump stops, and for every
-// tyre type the tyre, rim and default disc, plus the size of every disc option.
+// tyre type the tyre, rim and default disc, plus the size of every disc option; and the stages a
+// setup can be saved for, with their names and surfaces (the save dialog's lists).
 //
 // Run after tools/build_setups_data.py (it reads that car's assets and disc options), on a machine
 // with the game installed:
@@ -26,10 +27,11 @@ const slugs = args.length ? args
   : readdirSync(new URL('setups-data/', ROOT)).filter(n => /^[a-z0-9-]+\.json$/.test(n)).map(n => n.slice(0, -5));
 
 const { decompress } = await import('../vendor/ooz-wasm/index.js');
-const { Paks, loadCar } = await import('../js/game/gameData.js');
+const { Paks, loadCar, loadStages } = await import('../js/game/gameData.js');
 const schemas = read('js/game/schemas.json');
 const source = { names: async () => readdirSync(PAKS), file: async n => openAsBlob(join(PAKS, n)) };
 const paks = new Paks(source, decompress);
+const stages = await loadStages(paks, schemas);
 
 for (const slug of slugs) {
   const data = read(`setups-data/${slug}.json`);
@@ -37,7 +39,7 @@ for (const slug of slugs) {
   const discs = data.params.filter(p => p.suffix === 'Disc').flatMap(p => p.options.map(o => o.id));
   const car = await loadCar(paks, schemas, { ...data.assets, wheelsSet: data.wheelsSet, discs });
   // the game version is the one build_setups_data.py read from this same install
-  const doc = { slug, gameVersion: data.gameVersion, car };
+  const doc = { slug, gameVersion: data.gameVersion, car, stages };
   writeFileSync(new URL(`setups-data/${slug}.game.json`, ROOT), JSON.stringify(doc, null, 1) + '\n');
-  console.log(`${slug}: ${car.name}, ${Object.keys(car.compounds).length} tyre types, ${Object.keys(car.discs).length} discs`);
+  console.log(`${slug}: ${car.name}, ${Object.keys(car.compounds).length} tyre types, ${Object.keys(car.discs).length} discs, ${stages.length} stages`);
 }

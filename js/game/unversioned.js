@@ -153,6 +153,11 @@ export class Decoder {
         }
         return [out, o];
       }
+      case 'Optional': { // TOptional: a bool (4 bytes, as FArchive writes one), then the value if set
+        const set = dv.getUint32(o, true);
+        o += 4;
+        return set ? this.value(p.inner, o) : [null, o];
+      }
       default: throw new Error(`property type ${p.t} not supported (${p.n})`);
     }
   }
@@ -177,6 +182,25 @@ export class Decoder {
     }
     return [out, o];
   }
+}
+
+/** A UStringTable's entries: { key: source text } (the game's own, English, text). After the
+ *  (empty) property header and the UObject trailer: the namespace, then count x (key, text). */
+export function stringTable(pkg) {
+  const dec = new Decoder(pkg, {});
+  const ex = pkg.exports[0];
+  let o = readHeader(pkg.dv, ex.offset).o + 4;
+  [, o] = dec.fstr(o); // namespace
+  const n = pkg.dv.getInt32(o, true);
+  o += 4;
+  const out = {};
+  for (let i = 0; i < n; i++) {
+    let key, text;
+    [key, o] = dec.fstr(o);
+    [text, o] = dec.fstr(o);
+    out[key] = text;
+  }
+  return out;
 }
 
 /** A UDataTable's rows: { rowName: object }. */
