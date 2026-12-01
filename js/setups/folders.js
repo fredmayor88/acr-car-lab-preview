@@ -1,8 +1,8 @@
 // The save folder link: a FileSystemDirectoryHandle to a directory junction pointing at
 // %LOCALAPPDATA%\acr\Saved\SaveGames, picked once and remembered in IndexedDB (the browser asks
 // again for permission on a later visit). Chrome refuses the folder picker for AppData and Program
-// Files themselves, which is why the game files and the save file are otherwise read through an
-// ordinary file picker (page.js). Also the small IndexedDB store the page keeps its cache in.
+// Files themselves, which is why the save file is otherwise read through an ordinary file picker
+// (page.js). The IndexedDB store holds only that folder link.
 //
 // Chrome and Edge only: other browsers have no showDirectoryPicker.
 

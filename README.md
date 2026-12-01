@@ -1,6 +1,6 @@
 # ACR Car Lab
 
-**→ https://fredmayor88.github.io/acr-car-lab/**
+**→ https://acr-car-lab.fredmayor.me/**
 
 Interactive gearing and power charts for 20 cars in Assetto Corsa Rally. Each car has a
 gearing page at **`<slug>/gears/`**: the power and torque curve, every selectable final drive,
@@ -22,7 +22,7 @@ factor is fitted, not read — see below.
   uprights, tyres at their real width and radius, rims, discs at their real size. Drag to turn,
   right-drag to move the view, scroll or pinch to zoom, double-click to reset; **Angles ×10**
   makes toe and camber visible.
-- **Press and lift:** always on once the game files are read. Grab a dot over a wheel, or
+- **Press and lift:** always on. Grab a dot over a wheel, or
   anywhere on a dashed line (the centre line between the axles, or across an axle from wheel to
   wheel), and drag: down presses, up lifts (on a dashed line, left and right slides the hand along
   it). Each dashed line has a centre-of-mass point (the circle with two filled quarters), which
@@ -70,12 +70,10 @@ factor is fitted, not read — see below.
   swap in with the game closed, keeping the old one as the backup. With a folder link (below) it
   writes straight into the game instead, after a copy goes to `SaveGames\CarLabBackups\`.
 
-Getting at the files. Chrome refuses the File System Access API (the folder picker) for Program
-Files and AppData, so:
+The tab needs no game files from the player: the car (geometry, tyres, discs) ships with the
+site as `setups-data/<slug>.game.json`. Only the save file comes from the player's PC. Chrome
+refuses the File System Access API (the folder picker) for AppData, so:
 
-- **Game files:** an ordinary file picker. The player selects `pakchunk1-Windows.utoc` and
-  `pakchunk1-Windows.ucas` in `...\Assetto Corsa Rally\acr\Content\Paks`, once; the decoded car is
-  kept in the browser (IndexedDB) until the site moves to another game version. Any browser.
 - **Save file:** an ordinary file picker for `CarSetupsDataSaveSlot.sav`; saving downloads. Any
   browser.
 - **Folder link (optional, Chrome and Edge):** a directory junction to SaveGames
@@ -87,8 +85,9 @@ How the numbers are made:
 - **Geometry** is the game's: `DA_<Car>_Suspension_Front/_Rear` hold every pivot and mount
   point; `DA_<Car>` the mass, weight split, wheelbase, track and hub data. They hold no
   property names: the layouts were read out of `acr.exe`'s own reflection tables
-  (`research/game-files/`). `js/game/` decodes them in the browser, Oodle included
-  (`vendor/ooz-wasm`, GPL-3.0).
+  (`research/game-files/`). `js/game/` decodes them, Oodle included (`vendor/ooz-wasm`,
+  GPL-3.0), at build time: `tools/build_setups_game.mjs` runs it on the local install and writes
+  `setups-data/<slug>.game.json`.
 - **Toe** is the steering rod's length change, as the game's code sets it: design length + the
   Toe setting x -sign(where the rod meets the hub, ahead of or behind the wheel). On the Stratos a
   positive value is toe-in at both axles (checked in game, ACR 0.7); the kinematics turn it into
@@ -109,11 +108,17 @@ How the numbers are made:
   constants and shape, the textbook law). The ride height is where spring and stops hold the
   weight; the page shows how much a touching stop carries and the wheel rate with it.
 
-`setups-data/<slug>.json` (ranges, steps, options, the game's defaults) is written by
-`tools/build_setups_data.py`, on a machine with the game and an acr-setup-engineer checkout
-next to this one (only imported, never changed). To try the tab without the folder picker:
-`node tools/devserver.mjs`, then `http://localhost:8123/lancia-stratos/setups/?devpaks` (reads
-the local install and save over HTTP; never writes).
+Both data files are built on a machine with the game installed, in this order:
+
+1. `python tools/build_setups_data.py`: `setups-data/<slug>.json` (ranges, steps, options, the
+   game's defaults, the body from the Blueprint). Needs an acr-setup-engineer checkout next to
+   this one (only imported, never changed).
+2. `node tools/build_setups_game.mjs`: `setups-data/<slug>.game.json` (the car itself), with the
+   same reader the tests check against the Python decode. `test/setupsGame.test.js` fails when
+   the install no longer matches the shipped file.
+
+To try the tab with your own setups and without the file picker: `node tools/devserver.mjs`, then
+`http://localhost:8123/lancia-stratos/setups/?dev` (reads the local save over HTTP; never writes).
 
 ## Using a gearing page
 

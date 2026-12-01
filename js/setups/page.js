@@ -3,14 +3,13 @@
 // for every setup value, checked against the car's legal values. Saving adds the setup to the
 // game's save file, after a backup.
 //
-// Data: setups-data/<slug>.json (ranges, options, defaults: tools/build_setups_data.py).
-// Geometry, tyres, discs: read from the player's own install (js/game/) through a file picker,
-// and kept in the browser (IndexedDB) until the site moves to another game version.
+// Data: setups-data/<slug>.json (ranges, options, defaults: tools/build_setups_data.py), and
+// setups-data/<slug>.game.json (geometry, tyres, discs: tools/build_setups_game.mjs, which runs the
+// game-file reader in js/game/ on the local install). The page needs no game files of its own.
 
 import '../theme.js';
 import '../sitefooter.js';
 import { onThemeChange } from '../theme.js';
-import { Paks, loadCar } from '../game/gameData.js';
 import { Axle } from './derived.js';
 import { View3D, layout as viewLayout } from './view3d.js';
 import { AxleSim, BodySim } from './dynamics.js';
@@ -24,8 +23,8 @@ const slug = root.dataset.car;
 const SITE = new URL('../../', import.meta.url);
 
 const S = {
-  data: null, schemas: null,
-  game: null, gameStatus: 'idle', gameError: '', gameReadAt: null,
+  data: null,
+  game: null,
   axles: null, measures: null,
   saveDir: null, saveStatus: 'idle', saveError: '', save: null, mine: [], saveMode: null, saveFile: null,
   current: null, // { kind: 'default'|'save', key, name, base, values }
@@ -58,32 +57,25 @@ const signed = (x, d = 0) => {
 
 // ------------------------------------------------------------------ boot
 
-const PAKS_PATH = 'C:\\Program Files (x86)\\Steam\\steamapps\\common\\Assetto Corsa Rally\\acr\\Content\\Paks';
 const SAVES_PATH = '%LOCALAPPDATA%\\acr\\Saved\\SaveGames';
-// bump the version whenever loadCar returns more: a cache from before lacks it
-const CACHE = `car:${slug}:v4`;
 
 async function boot() {
   // the page keeps the edited field in place itself (anchored); the browser's own scroll
   // anchoring would compensate a second time
   document.documentElement.style.overflowAnchor = 'none';
-  const [data, schemas] = await Promise.all([
-    fetch(new URL(`setups-data/${slug}.json`, SITE)).then(r => r.json()),
-    fetch(new URL('js/game/schemas.json', SITE)).then(r => r.json()),
-  ]);
-  S.data = data; S.schemas = schemas;
+  const json = path => fetch(new URL(path, SITE)).then(r => {
+    if (!r.ok) throw new Error(`${path}: ${r.status}`);
+    return r.json();
+  });
+  const [data, game] = await Promise.all([json(`setups-data/${slug}.json`), json(`setups-data/${slug}.game.json`)]);
+  S.data = data;
   layout();
   pick({ kind: 'default', key: data.setups[0].name });
+  useGame(game.car);
   if (DEV) {
     useSave(new Uint8Array(await (await fetch('/__save')).arrayBuffer()), 'file', { name: 'dev', time: new Date() });
-    await loadGame(devSource());
+    renderAll();
     return;
-  }
-  // the game data read on an earlier visit, while the site is for the same game version
-  const cached = await F.recall(CACHE).catch(() => null);
-  if (cached && cached.version === data.gameVersion) {
-    useGame(cached.game);
-    S.gameReadAt = new Date(cached.readAt);
   }
   if (F.supported()) {
     const s = await F.recall('saves').catch(() => null);
@@ -108,61 +100,11 @@ function pickFiles(accept, multiple) {
   });
 }
 
-// ------------------------------------------------------------------ game files
+// ------------------------------------------------------------------ the car
 
-// Local development only (tools/devserver.mjs): ?devpaks on localhost reads the game files over
-// HTTP byte ranges instead of through the file picker, which automation cannot operate.
-const DEV = location.hostname === 'localhost' && new URLSearchParams(location.search).has('devpaks');
-class RemoteBlob {
-  constructor(url, size, a = 0, b = size) { this.url = url; this.size = b - a; this.a = a; this.b = b; this.total = size; }
-  slice(a, b) { return new RemoteBlob(this.url, this.total, this.a + a, this.a + Math.min(b, this.size)); }
-  async arrayBuffer() {
-    const r = await fetch(this.url, { headers: { range: `bytes=${this.a}-${this.b - 1}` } });
-    return r.arrayBuffer();
-  }
-}
-function devSource() {
-  let list = null;
-  const sizes = async () => (list ??= new Map(await (await fetch('/__paks/')).json()));
-  return {
-    names: async () => [...(await sizes()).keys()],
-    file: async n => new RemoteBlob(`/__paks/${encodeURIComponent(n)}`, (await sizes()).get(n)),
-  };
-}
-
-async function readGameFiles() {
-  const files = await pickFiles('.utoc,.ucas', true);
-  if (!files.length) return;
-  const by = new Map(files.map(f => [f.name, f]));
-  const tocs = files.filter(f => f.name.endsWith('.utoc'));
-  const missing = tocs.map(f => f.name.slice(0, -5) + '.ucas').filter(n => !by.has(n));
-  if (!tocs.length || missing.length) {
-    S.gameStatus = 'error';
-    S.gameError = 'Select both files together (hold Ctrl): pakchunk1-Windows.utoc and pakchunk1-Windows.ucas.';
-    renderAll();
-    return;
-  }
-  await loadGame({ names: async () => [...by.keys()], file: async n => by.get(n) });
-}
-
-async function loadGame(source) {
-  S.gameStatus = 'loading'; renderStatus(); renderView();
-  try {
-    const { decompress } = await import('../../vendor/ooz-wasm/index.js');
-    const discs = S.data.params.filter(p => p.suffix === 'Disc').flatMap(p => p.options.map(o => o.id));
-    const game = await loadCar(new Paks(source, decompress), S.schemas,
-      { ...S.data.assets, wheelsSet: S.data.wheelsSet, discs });
-    useGame(game);
-    S.gameReadAt = new Date();
-    if (!DEV) await F.remember(CACHE, { version: S.data.gameVersion, readAt: S.gameReadAt.getTime(), game }).catch(() => {});
-  } catch (e) {
-    S.gameStatus = 'error';
-    S.gameError = /Not in the game files/.test(e.message)
-      ? `${e.message}. Select pakchunk1-Windows.utoc and pakchunk1-Windows.ucas.` : e.message;
-    console.error(e);
-  }
-  renderAll();
-}
+// Local development only (tools/devserver.mjs): ?dev on localhost reads the local save file over
+// HTTP instead of through the file picker, which automation cannot operate, and never writes it.
+const DEV = location.hostname === 'localhost' && new URLSearchParams(location.search).has('dev');
 
 function useGame(game) {
   S.game = game;
@@ -177,7 +119,6 @@ function useGame(game) {
     S.axles[w].setDefault(axleValues(w, { ...def.values,
       [`Suspensions.${cap(w)}.AdjusterRing`]: S.axles[w].ring0, [`Suspensions.${cap(w)}.SpringStiffness`]: S.axles[w].k0 }));
   }
-  S.gameStatus = 'ready';
 }
 
 const cap = w => w[0].toUpperCase() + w.slice(1);
@@ -440,7 +381,7 @@ function buildSim() {
 }
 
 /**
- * The car on its suspension is always live once the game files are read: grab a dot or the
+ * The car on its suspension is always live: grab a dot or the
  * centre line to move it. The loop idles while the car is at rest and nobody holds it, and the
  * simulation is rebuilt for a changed setup only once the value stops changing (building it takes
  * a moment); until then the 3D view shows the static solution.
@@ -726,16 +667,6 @@ function renderStatus() {
   if (!el) return;
   const when = d => d.toLocaleString(undefined, { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   const copyable = text => h('code', { class: 'path', title: 'Copy, then paste into the file dialog\'s address bar' }, text);
-  const readBtn = label => h('button', { type: 'button', class: 'act', onclick: readGameFiles }, label);
-  const g = {
-    idle: [readBtn('Read game files'),
-      h('span', { class: 'hint' }, 'Select ', h('b', {}, 'pakchunk1-Windows.utoc'), ' and ', h('b', {}, 'pakchunk1-Windows.ucas'),
-        ' (both, hold Ctrl) in ', copyable(PAKS_PATH), '. Read only, once: the page keeps what it needs.')],
-    loading: [h('span', { class: 'busy' }, 'Reading the game files…')],
-    ready: [h('span', { class: 'ok' }, '●'), ` Game files: ${S.game?.name ?? ''}, read from your install${S.gameReadAt && !DEV ? ' on ' + when(S.gameReadAt) : ''}`,
-      !DEV && h('button', { type: 'button', class: 'linkbtn', onclick: readGameFiles, title: 'After a game update' }, 'Read again')],
-    error: [readBtn('Read game files'), h('span', { class: 'bad' }, S.gameError)],
-  }[S.gameStatus];
   const openBtn = label => h('button', { type: 'button', class: 'act', onclick: openSaveFile }, label);
   const linkHelp = F.supported() && S.saveMode !== 'folder' && h('details', { class: 'linkhelp' },
     h('summary', {}, 'Save straight into the game instead (folder link)'),
@@ -767,7 +698,7 @@ function renderStatus() {
         'Played since you opened the file? Open it again first, or those changes are not in the download.']),
       saveTarget().track ? `It is saved for ${saveTarget().track}.` : ''),
     h('span', { class: 'savemsg' + (S.saved ? ' good' : ''), id: 'save-msg', role: 'status' }, S.saved));
-  el.replaceChildren(h('div', { class: 'conn' }, ...g.filter(Boolean)), h('div', { class: 'conn' }, ...s.filter(Boolean), saveAs));
+  el.replaceChildren(h('div', { class: 'conn' }, ...s.filter(Boolean), saveAs));
 }
 
 function renderList() {
@@ -939,8 +870,7 @@ function measureRows() {
 function renderMeasures() {
   const el = $('#measures');
   if (!S.measures) {
-    el.replaceChildren(h('h2', {}, 'Measurements'), h('p', { class: 'cap' },
-      'Read the game files above to see ride height, toe in degrees, wheel rates and the parts in 3D.'));
+    el.replaceChildren(h('h2', {}, 'Measurements'), h('p', { class: 'cap' }, 'Loading…'));
     return;
   }
   const M = S.measures;
@@ -955,7 +885,7 @@ function renderMeasures() {
       h('h2', {}, 'Measurements'),
       h('label', { class: 'exag pinbox', title: 'Keep the measurements in view beside the setup values' },
         h('input', { type: 'checkbox', id: 'pinmeasures', checked: !!S.pinMeasures, onchange: e => setPinMeasures(e.target.checked) }), 'Pin')),
-    h('p', { class: 'cap' }, 'Worked out from the car\'s geometry in your game files.'),
+    h('p', { class: 'cap' }, 'Worked out from the car\'s geometry in the game files.'),
     ...warn,
     ...(stopWarnings().length ? [h('p', { class: 'cap' }, APPROX)] : []),
     h('div', { class: 'mwrap' },
@@ -1163,8 +1093,7 @@ function renderView() {
   if (!S.measures) {
     view.set(null);
     empty.hidden = false;
-    empty.textContent = S.gameStatus === 'loading' ? 'Reading the game files…'
-      : 'Read the game files to see the car.';
+    empty.textContent = 'Loading…';
     return;
   }
   empty.hidden = true;
