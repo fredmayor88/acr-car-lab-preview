@@ -151,3 +151,51 @@ The physics is Kunos' `ksPhysicsAC` (`dmkunosengine/src/ksPhysicsAC/CustomSuspen
 - Crew: the driver's eyes = the first-person camera (Blueprint, camera RelativeLocation, property
   36): (0.249, 0.426, -0.063) m in the body frame, on the left (LHD). No co-driver position in the
   Blueprint (crew are placed by their animations); the page mirrors the driver.
+
+## Every car's hub data (2026-12-01, `all_cars.mjs`)
+
+All 20 car assets (`Data/Vehicles/<folder>/DA_<Car>`), ACR 0.7.
+
+- Each car's hub data holds one spring and one adjuster ring per axle. On every car with a Spring
+  Stiffness setting (17 of them) these are its **Tarmac default** setup's values, except the Alpine
+  A110 and the Fiat 131 Abarth, where they are the **Gravel default**'s. (Fulvia and Mini: a ring
+  setting only, the Tarmac default's. Alfa GTA: neither setting.) On the Stratos these are the
+  values the running game rests at the design position with; whether that holds on the other cars
+  is not measured.
+- `spring x ring` of those values is the force the spring carries at the design position: Stratos
+  3250 N front, 2762 N rear.
+- No car has a rod length, a packer range or a helper range (0 or unset everywhere): the helper
+  spring and the packer are unused. Only the Mini has a rising-rate term (`ProgressiveK` 15e6 on
+  a 550000 N/m spring).
+- Bump stop gap at the damper, front: Stratos 15 mm; on the eleven other cars whose suspension
+  assets sit at the usual path, 40 to 110 mm (A110 40, Xsara 40, Delta 60, S4 60, Impreza 60,
+  Quattro 65, Fulvia 65, 131 70, 037 80, 208 110, 306 110).
+
+## Numbers handed to the setup engineer skill (2026-12-01)
+
+The skill (acr-setup-engineer) now teaches these mechanics: the rules in
+`references/setup-tuning-principles.md` (Suspension), what was checked in `game-versions/0.7.md`
+(Suspension mechanics), the Stratos's own numbers in `car-troubleshooting/lancia-stratos.md`.
+
+- `stratos_numbers.mjs` prints every Stratos number in that file from the site's model
+  (`js/setups/derived.js`): the ring that puts each spring at the design height, wheel rates, ride
+  frequencies, travel to the stops, how stiff the corner turns on them, camber and toe against
+  height, where the two defaults sit. No game install needed.
+- `bumpsteer_check.py` is an independent check of the front's camber and toe against travel
+  (minimal coordinates instead of the site's solver). It agrees to three decimals: 36.8 mm higher
+  = 1.267 deg of toe-in per wheel and 1.062 deg less negative camber; rod 1 mm shorter = 0.494 deg
+  of toe-in.
+- The Gravel default sits 36.8 mm (front) and 38.7 mm (rear) above the design height: floor level
+  at about 132 mm, against about 95 mm on the Tarmac default. Front camber -1.44 deg with the
+  setting at -2.5; front toe-in 1.27 deg per wheel with Toe at 0, more than the toe range
+  (+-0.49 deg) can cancel. From the geometry: not checked in the running game.
+- At the design height the front has 25.9 mm of wheel travel before its bump stop and reaches it
+  with 589 N more load per wheel than at rest (rear: 55.8 mm, 2529 N). On the stop the front
+  corner goes from 23 to 154 kN/m within 5 mm.
+
+## Open: tyre pressure
+
+- The tyre data has a `PressureIdeal` per tyre: 28 psi on all six of the Stratos's tarmac
+  compounds, 32 psi on its gravel and snow tyres. 28 psi is the tarmac hot-pressure target the
+  setup engineer found by driving (0.6). What the tyre code does with the value is not read, and
+  only the Stratos's tyres were looked at.
