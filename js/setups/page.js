@@ -16,6 +16,7 @@ import { AxleSim, BodySim } from './dynamics.js';
 import { Corner } from './kinematics.js';
 import { changed, check, decimals, format, isNumeric, options, parse, problems, settle, step } from './model.js';
 import { addSetup, listSetups, parseSave, serializeSave, valuesFromSave } from './savefile.js';
+import * as store from './store.js';
 
 const root = document.getElementById('setups');
 const slug = root.dataset.car;
@@ -76,6 +77,9 @@ async function boot() {
   S.stages = game.stages ?? [];
   if (DEV) {
     useSave(new Uint8Array(await (await fetch('/__save')).arrayBuffer()), { name: 'dev', time: new Date() });
+  } else {
+    store.clearOld();
+    await restoreSave();
   }
   renderAll();
 }
@@ -150,6 +154,9 @@ function compute() {
 //
 // Opened with an ordinary file picker (Chrome will not let a page open %LOCALAPPDATA% itself);
 // saving downloads the updated file for the player to copy into SaveGames with the game closed.
+// The page keeps the file in the browser (store.js) until another is opened or it is closed, so
+// it is still there after a visit to another page or a reload; after a save, it keeps the
+// downloaded version, the one that goes into the game.
 
 function useSave(bytes, file) {
   S.save = parseSave(bytes);
@@ -158,16 +165,49 @@ function useSave(bytes, file) {
   S.saveStatus = 'ready';
 }
 
+/** Keep the save file in the browser. Never in development mode, which reads the local one. */
+function keepSave(bytes, file) {
+  if (DEV) return;
+  store.put('save', { bytes, name: file.name, time: file.time.getTime(), downloaded: !!file.downloaded })
+    .catch(e => console.warn('The save file could not be kept in the browser:', e));
+}
+
+/** The save file kept from an earlier visit, if any; one that no longer reads is dropped. */
+async function restoreSave() {
+  const kept = await store.get('save').catch(() => null);
+  if (!kept?.bytes) return;
+  try {
+    useSave(kept.bytes, { name: kept.name, time: new Date(kept.time), downloaded: kept.downloaded });
+  } catch {
+    S.save = null; S.mine = []; S.saveFile = null; S.saveStatus = 'idle';
+    store.remove('save').catch(() => {});
+  }
+}
+
 async function openSaveFile() {
   const [f] = await pickFiles('.sav', false);
   if (!f) return;
   try {
     if (f.name !== SAVE_FILE) throw new Error(`That is ${f.name}. The setups are in ${SAVE_FILE}, in ${SAVES_PATH}.`);
-    useSave(new Uint8Array(await f.arrayBuffer()), { name: f.name, time: new Date(f.lastModified) });
+    const bytes = new Uint8Array(await f.arrayBuffer());
+    const file = { name: f.name, time: new Date(f.lastModified) };
+    useSave(bytes, file);
+    keepSave(bytes, file);
     S.saved = '';
   } catch (e) {
     S.saveStatus = 'error'; S.saveError = e.message;
   }
+  renderAll();
+}
+
+/** Stop using the save file, and stop keeping it in the browser. */
+function closeSaveFile() {
+  if (S.current?.kind === 'save') {
+    pick({ kind: 'default', key: S.data.setups[0].name });
+    if (S.current.kind === 'save') return; // the player kept their unsaved changes
+  }
+  S.save = null; S.mine = []; S.saveFile = null; S.saveStatus = 'idle'; S.saved = '';
+  store.remove('save').catch(() => {});
   renderAll();
 }
 
@@ -198,7 +238,9 @@ async function saveToGame({ name, track, surface }, msg) {
     const bytes = serializeSave(next);
     parseSave(bytes); // never hand over something this reader could not read back
     download(bytes, SAVE_FILE);
-    useSave(bytes, { name: SAVE_FILE, time: new Date(), downloaded: true });
+    const file = { name: SAVE_FILE, time: new Date(), downloaded: true };
+    useSave(bytes, file);
+    keepSave(bytes, file);
     S.saved = `Downloaded ${SAVE_FILE} with "${name}" added. With the game closed: move the old ${SAVE_FILE} out of ${SAVES_PATH} into a folder of your own (that is your backup), then copy the downloaded one in.`;
     renderAll();
     return true;
@@ -668,12 +710,13 @@ function renderStatus() {
   const copyable = text => h('code', { class: 'path', title: 'Copy, then paste into the file dialog\'s address bar' }, text);
   const openBtn = label => h('button', { type: 'button', class: 'act', onclick: openSaveFile }, label);
   const fileLine = S.saveFile?.downloaded
-    ? ` Save file: ${S.mine.length} setups of this car, including the one just downloaded`
+    ? ` Save file: ${S.mine.length} setups of this car, including the one downloaded ${when(S.saveFile.time)}`
     : ` Save file: ${S.mine.length} setup${S.mine.length === 1 ? '' : 's'} of this car${S.saveFile?.time && !DEV ? ` (file from ${when(S.saveFile.time)})` : ''}`;
   const s = {
     idle: [openBtn('Open save file'),
       h('span', { class: 'hint' }, 'To list your setups and save into the game: ', h('b', {}, SAVE_FILE), ' in ', copyable(SAVES_PATH), '.')],
-    ready: [h('span', { class: 'ok' }, '●'), fileLine, !DEV && h('button', { type: 'button', class: 'linkbtn', onclick: openSaveFile }, 'Open again')],
+    ready: [h('span', { class: 'ok' }, '●'), fileLine, !DEV && h('button', { type: 'button', class: 'linkbtn', onclick: openSaveFile }, 'Open again'),
+      !DEV && h('button', { type: 'button', class: 'linkbtn', onclick: closeSaveFile, title: 'Stop using this file; the page forgets it' }, 'Close')],
     error: [openBtn('Open save file'), h('span', { class: 'bad' }, S.saveError)],
   }[S.saveStatus];
   const saveAs = S.saveStatus === 'ready' && S.current && h('span', { class: 'saveas' },

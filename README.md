@@ -75,7 +75,9 @@ factor is fitted, not read — see below.
 The tab needs no game files from the player: the car (geometry, tyres, discs) ships with the
 site as `setups-data/<slug>.game.json`. Only the save file comes from the player's PC, through an
 ordinary file picker for `CarSetupsDataSaveSlot.sav`; saving downloads the updated file. Any
-browser. (Writing straight into the game is not possible from a web page: Chrome refuses
+browser. The page keeps the opened file in the browser (IndexedDB, `js/setups/store.js`) until
+another is opened or **Close** is pressed, so it is still there after a visit to another page or a
+reload; after a save it keeps the downloaded version, the one that goes into the game. (Writing straight into the game is not possible from a web page: Chrome refuses
 `%LOCALAPPDATA%` to the folder picker, and refuses a directory junction to it as containing
 system files.)
 
