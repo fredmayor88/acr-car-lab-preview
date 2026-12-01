@@ -177,6 +177,8 @@ The skill (acr-setup-engineer) now teaches these mechanics: the rules in
 `references/setup-tuning-principles.md` (Suspension), what was checked in `game-versions/0.7.md`
 (Suspension mechanics), the Stratos's own numbers in `car-troubleshooting/lancia-stratos.md`.
 
+- `car_numbers.mjs` writes the *Suspension numbers* section of every other car's file in the
+  skill's `car-troubleshooting/` folder, from the same model (2026-12-01, all 20 cars).
 - `stratos_numbers.mjs` prints every Stratos number in that file from the site's model
   (`js/setups/derived.js`): the ring that puts each spring at the design height, wheel rates, ride
   frequencies, travel to the stops, how stiff the corner turns on them, camber and toe against
