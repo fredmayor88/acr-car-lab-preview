@@ -279,8 +279,11 @@ gearing is its own.
 The site holds no numbers in its code, so a patch only changes `data/` and the generated
 pages.
 
-1. Check out `acr-setup-engineer` **as a sibling of this repo** — the exporter writes to
-   `../acr-car-lab` by default:
+Everything the site publishes is built by `tools/car-lab/` in this repo. How a car is read from
+the game files stays in acr-setup-engineer: the build imports those readers (`skill_path.py` puts
+them on the path) and never writes there.
+
+1. Check out `acr-setup-engineer` **as a sibling of this repo**:
 
    ```
    parent/
@@ -288,25 +291,29 @@ pages.
      acr-car-lab/
    ```
 
-2. From `acr-setup-engineer`, with the game installed:
+2. From this repo, with the game installed:
 
    ```bash
-   make car-lab
+   python tools/car-lab/export_car_data.py --all
    ```
 
-   This writes `data/`, `index.html`, and each car's `gears/`, `drivetrain/`, `changelog/` and
-   forwarding page. The game version the footer names comes from the install: `ProjectVersion` in
+   This writes `data/`, `index.html`, `sitemap.xml`, and each car's `gears/`, `drivetrain/`,
+   `changelog/` and forwarding page. The game version the footer names comes from the install: `ProjectVersion` in
    `acr/Config/DefaultGame.ini` inside the paks (`0.6.0.100866` is shown as `0.6`). It is
    written to `data/index.json` as `game_version`, next to `generated`. If it cannot be read,
    the export fails before writing anything.
 
-   What the exporter reads besides the game files, all in `acr-setup-engineer/tools/gearing-charts/`:
-   - `calibration.json`: per car, the game's rev limiter (`game_rpm`, which the fit uses) and
+   A change to how the pages look (a template in `tools/car-lab/`, the prose in
+   `drivetrain_notes.json`) needs no game: `python tools/car-lab/export_car_data.py --pages`
+   rebuilds every page from the data already here.
+
+   What the exporter reads besides the game files:
+   - `calibration.json`, in `acr-setup-engineer/tools/gearing-charts/`: per car, the game's rev limiter (`game_rpm`, which the fit uses) and
      the telemetry reading kept as a cross-check (with its date, game version and the
      shift-light value it was measured against), the speed runs and the fit. The runs and cars
      of the fit are also written to `data/index.json` as `fit`, which the gearing page's rolling
      factor note names.
-   - `drivetrain_notes.json`: the drivetrain pages' prose. Every number in it is a placeholder
+   - `tools/car-lab/drivetrain_notes.json`: the drivetrain pages' prose. Every number in it is a placeholder
      computed at export, so a data change updates the text. A note that no longer resolves
      fails that car: it is left out of the export, the rest of the export completes, and the
      run ends non-zero naming it. A car left out is also pruned: its `data/<slug>.json` and its
@@ -347,10 +354,10 @@ pages.
      drive, dry tarmac should read 214 km/h. If it has drifted, the rolling factor needs
      refitting rather than the code changing: add the new runs to `calibration.json`, run
      `python tools/gearing-charts/calibration.py` to refit, set `LOADED_RADIUS_FACTOR` in
-     `tools/gearing-charts/gearing.py` to the printed value (the acr-setup-engineer tests fail
-     until the two agree), and set `DEFAULT_FACTOR` in this repo's `js/gearing.js` to the same
+     `tools/gearing-charts/gearing.py` to the printed value (the acr-setup-engineer tests and
+     `tools/car-lab/tests` here fail until the two agree), and set `DEFAULT_FACTOR` in this repo's `js/gearing.js` to the same
      value (`node --test` fails until it matches).
-   - `node --test` here: the tests read the generated pages too.
+   - `node --test` and `npm run test:build` here: the tests read the generated pages too.
 
    - Read `car-changelogs.json`. On the first export of a new game version every car gets an entry:
      what changed since the documents the last export wrote, `Added to the site.`, or nothing
@@ -378,28 +385,14 @@ run, so a car cannot be exported without being listed or pruned without leaving.
 at `<slug>/` and the drivetrain pages are left out: one canonicals to `gears/` and the other
 is noindex. `test/sitemap.test.js` holds all of that in place.
 
-**`robots.txt` does nothing while this is a project page.** Crawlers read robots.txt from the
-host root, and a project page does not own it: for `https://fredmayor88.github.io/acr-car-lab/`
-the file they fetch is `https://fredmayor88.github.io/robots.txt`, which this repo cannot
-serve. It is in place for the day the site has its own domain. Until then the sitemap is
-submitted by hand, once:
+**The site has its own domain, `acr-car-lab.fredmayor.me`** (a CNAME in the fredmayor.me
+Route 53 zone to `fredmayor88.github.io`, and the `CNAME` file GitHub keeps in the live repo).
+GitHub redirects every old `fredmayor88.github.io/acr-car-lab/...` URL to the same path here.
+With the domain, `robots.txt` is read from the host root and names the sitemap itself.
 
-1. Open [Google Search Console](https://search.google.com/search-console) and sign in with the
-   Google account you want to own the data.
-2. Add a property, and pick **URL prefix**, not Domain — Domain needs DNS records, which a
-   `github.io` subpath cannot have. Enter the address with its trailing slash:
-   `https://fredmayor88.github.io/acr-car-lab/`.
-3. Verify with the **HTML file** method. Download the `google<...>.html` file it offers, commit
-   it to this repo's root, push, and wait for Pages to deploy (a minute). Check it is live at
-   `https://fredmayor88.github.io/acr-car-lab/google<...>.html`, then press Verify. The HTML tag
-   method works too, but the picker is generated, so the tag would have to go into the
-   exporter's template. **Done:** `google8024ca1d43961260.html` is in the root, and a test keeps
-   it there — removing it un-verifies the property.
-4. In the left sidebar open **Sitemaps**. The field is relative to the property, so enter
-   `sitemap.xml` and press Submit. It should read *Success* within a few minutes, and
-   *21 discovered pages* within a day or so.
-5. Optional, and the same idea: [Bing Webmaster Tools](https://www.bing.com/webmasters) can
-   import the property straight from Search Console once step 4 is done.
+Search Console has a URL-prefix property for `https://acr-car-lab.fredmayor.me/`, verified with
+the HTML file `google8024ca1d43961260.html` in the root (a test keeps it there: removing it
+un-verifies the property), and the sitemap submitted there as `sitemap.xml`.
 
 Nothing needs doing after a re-export. The sitemap is rewritten with the pages, and Google
 re-reads it on its own; there is no resubmitting.
@@ -420,6 +413,7 @@ copy rules (formulas written out, no personal names).
 
 ```bash
 node --test
+npm run test:build    # the build in tools/car-lab (needs the acr-setup-engineer checkout)
 ```
 
 ## Development preview
@@ -442,8 +436,8 @@ the live site. So no page has a static GoatCounter tag: each counted page has on
 in its head that checks the path. Under `/acr-car-lab-preview/` it adds a robots `noindex` meta
 and loads nothing; anywhere else it loads GoatCounter. It names the preview rather than the live
 site, so a move to a domain of its own can never stop the counting. The exporter writes it
-(`tools/gearing-charts/site_head.py` in acr-setup-engineer); `changelog/index.html` carries it by
-hand. `test/preview.test.js` runs it for both paths.
+(`ANALYTICS` in `tools/car-lab/layout.py`); the hand-written pages (`changelog/index.html`,
+`<slug>/setups/index.html`) carry it themselves. `test/preview.test.js` runs it for both paths.
 
 ## Layout
 
@@ -455,6 +449,7 @@ hand. `test/preview.test.js` runs it for both paths.
 | `js/barSummary.js` | The collapsed bar's one-line summary. Pure. |
 | `js/settingsText.js` | The Copy settings text. Pure. |
 | `js/footer.js` | The footer's notes and links. Pure. |
+| `js/sitefooter.js` | `<site-footer>`: the line that closes every page, from `footer.js`. Every page holds only the tag. |
 | `js/theme.js` | Light and dark theme toggle, shared by every page. |
 | `js/svg.js` | SVG helpers. |
 | `js/charts/*.js` | One file per chart: a pure `layout()` and a `render()`. |
@@ -464,14 +459,17 @@ hand. `test/preview.test.js` runs it for both paths.
 | `app.css` | Shared styles. |
 | `favicon.svg`, `favicon-32.png`, `apple-touch-icon.png` | The site icon: a rev dial in the site's colours. The PNGs are rendered from the SVG (32 and 180 px) for browsers and home screens that don't take SVG. |
 | `test/` | Unit tests, one file per module, plus the generated pages and the copy rules. |
-| `package.json` | `npm test` runs `node --test`. |
+| `package.json` | `npm test` runs `node --test`; `npm run test:build` runs the build's Python tests. |
+| `tools/car-lab/` | The site build: `export_car_data.py` (data and every generated page), `drivetrain_page.py`, `changelog.py`, `layout.py` (the head pieces every generated page shares), `drivetrain_notes.json`, and its tests. |
+| `tools/build_setups_data.py` | The Setups tab's data, `setups-data/<slug>.json`. |
 | `data/` | Generated. Never edit by hand. |
 | `index.html` | The car picker. Generated. Never edit by hand. |
 | `sitemap.xml` | The picker and every car's gearing page, absolute. Generated. Never edit by hand. |
-| `robots.txt` | Hand-written, and inert while the site is a project page — see Search. |
+| `robots.txt` | Hand-written: allow everything, and where the sitemap is. |
 | `google8024ca1d43961260.html` | Search Console's verification token. Deleting it un-verifies the property. |
 | `<slug>/gears/index.html` | A car's gearing page. Generated. Never edit by hand. |
-| `<slug>/drivetrain/index.html` | A car's drivetrain page. Static, generated with its prose from `drivetrain_notes.json` in acr-setup-engineer and kept current, but not linked from the site yet and marked noindex: set `PUBLISH_DRIVETRAIN_LINKS = True` in `export_car_data.py` to link them from the picker and each gearing page. Never edit by hand. |
+| `<slug>/drivetrain/index.html` | A car's drivetrain page. Static, generated with its prose from `tools/car-lab/drivetrain_notes.json` and kept current, but not linked from the site yet and marked noindex: set `PUBLISH_DRIVETRAIN_LINKS = True` in `export_car_data.py` to link them from the picker and each gearing page. Never edit by hand. |
+| `<slug>/setups/index.html` | A car's Setups tab, where `setups-data/<slug>.json` exists. Hand-written. Its gearing page gets the Gearing and Setups tabs. |
 | `<slug>/index.html` | Forwards to `gears/`, keeping the hash, for links from before the move. Generated. |
 | `lancia-delta-s4-1985/` | Hand-written forwards to `lancia-delta-s4-1986/`, keeping the hash: the car was renamed to match the game's car-info screen. The exporter leaves it alone (it has no `data/` file). |
 | `<slug>/changelog/index.html` | What changed in the car's data per game release, from `car-changelogs.json`. Linked from a line above the gearing page's footer, noindex, not in the sitemap. Generated. |

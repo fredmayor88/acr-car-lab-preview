@@ -6,8 +6,8 @@ import { join } from 'node:path';
 // The development preview (fredmayor88/acr-car-lab-preview) serves these same pages at
 // /acr-car-lab-preview/. Its visits must not reach the live site's GoatCounter, and it must not be
 // indexed as a copy of the live site. So no page carries a static GoatCounter tag: each counted
-// page carries one inline script that checks the path. The exporter in acr-setup-engineer writes
-// it (tools/gearing-charts/site_head.py); changelog/index.html carries it by hand.
+// page carries one inline script that checks the path. The build writes it (ANALYTICS in
+// tools/car-lab/layout.py); the hand-written pages carry it themselves.
 
 const SKIP = new Set(['.git', 'node_modules', 'test', 'js', 'data']);
 function htmlFiles(dir = '.') {
