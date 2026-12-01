@@ -726,6 +726,8 @@ function layout() {
   const listOpen = localStorage.getItem('acr-car-lab-setlist') !== 'closed';
   $('#grid').classList.toggle('collapsed', !listOpen);
   view = new View3D($('#view'));
+  // any click or touch on the 3D view: turning it, moving it, or lifting the car by a handle
+  $('#view').addEventListener('pointerdown', () => track('setups-click-wireframe'));
   view.onGrab = (x, z) => SIM.sim?.grab(x, z);
   // the hand reaches 50 cm up and 30 cm down: enough to lift the car clear, and it stays in view
   view.onPull = lift => SIM.sim?.pull(Math.max(-0.3, Math.min(0.5, lift)));

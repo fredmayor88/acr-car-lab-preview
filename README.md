@@ -121,11 +121,12 @@ How the numbers are made:
 ### What the page counts
 
 Like every page it is counted once per load (GoatCounter, under its own path
-`/<slug>/setups/`). It also sends six events through `js/tracking.js`, each at most once per page
+`/<slug>/setups/`). It also sends seven events through `js/tracking.js`, each at most once per page
 view: `setups-open-save` (a save file opened), `setups-open-save-error` (the file picked was not
 the setups file, or could not be read), `setups-pick-default` and `setups-pick-own` (a setup
-picked from the list), `setups-edit-value` (a value changed), `setups-save` (the save file
-downloaded with a setup added). No value, name or file content is sent, only the event's name.
+picked from the list), `setups-edit-value` (a value changed), `setups-click-wireframe` (a click
+or touch on the 3D view), `setups-save` (the save file downloaded with a setup added). No value,
+name or file content is sent, only the event's name.
 
 ### What differs from car to car
 

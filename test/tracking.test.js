@@ -63,13 +63,13 @@ test('calling flush() twice sends each event once', () => {
 });
 
 // The Setups page counts what the player does with it, each once per page view: the way from
-// opening the save file to downloading it with a setup added. The names are what the GoatCounter
+// opening the save file to downloading it with a setup added, and whether the 3D view is touched. The names are what the GoatCounter
 // dashboard lists, so a rename here starts a new line there and ends the old one.
-test('the Setups page sends its six events, and the README names them', () => {
+test('the Setups page sends its seven events, and the README names them', () => {
   const src = readFileSync(new URL('../js/setups/page.js', import.meta.url), 'utf8');
   const sent = new Set([...src.matchAll(/'(setups-[a-z-]+)'/g)].map(m => m[1]));
   const names = ['setups-open-save', 'setups-open-save-error', 'setups-pick-default',
-    'setups-pick-own', 'setups-edit-value', 'setups-save'];
+    'setups-pick-own', 'setups-edit-value', 'setups-click-wireframe', 'setups-save'];
   assert.deepEqual([...sent].sort(), [...names].sort());
   const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   for (const n of names) assert.ok(readme.includes('`' + n + '`'), n);
