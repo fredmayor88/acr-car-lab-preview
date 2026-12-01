@@ -8,6 +8,7 @@
 // and kept in the browser (IndexedDB) until the site moves to another game version.
 
 import '../theme.js';
+import '../sitefooter.js';
 import { onThemeChange } from '../theme.js';
 import { Paks, loadCar } from '../game/gameData.js';
 import { Axle } from './derived.js';
