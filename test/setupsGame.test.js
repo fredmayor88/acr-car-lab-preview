@@ -57,7 +57,7 @@ test('the shipped game data is what the reader gets from the installed game', { 
   for (const slug of slugs) {
     const data = json(`setups-data/${slug}.json`);
     const discs = data.params.filter(p => p.suffix === 'Disc').flatMap(p => p.options.map(o => o.id));
-    const car = await loadCar(paks, schemas, { ...data.assets, wheelsSet: data.wheelsSet, discs });
+    const car = await loadCar(paks, schemas, { asset: data.asset, wheelsSet: data.wheelsSet, discs });
     // through JSON, as the file holds it: undefined fields drop out the same way
     assert.deepEqual(json(`setups-data/${slug}.game.json`).car, JSON.parse(JSON.stringify(car)),
       `${slug}: the install differs from the shipped data; run node tools/build_setups_game.mjs`);

@@ -5,54 +5,120 @@
 //   setting's length change, the rest of the geometry is the game's.
 // - The toe is the game's (acr.exe, CustomSuspension::setSteerLengthOffset; FINDINGS.md): the
 //   steering rod's length is its design length + Toe x s, s = -sign(z of the rod's outer end on the
-//   hub). On the Stratos that makes a positive Toe toe-in at both axles (confirmed in game and in
-//   the running game's memory, ACR 0.7).
+//   hub). That makes a positive Toe toe-in whether the rod is ahead of or behind the wheel
+//   (confirmed in game and in the running game's memory on the Stratos, ACR 0.7).
 // - The spring is the game's (acr.exe, CustomSuspension::step; research/game-files/FINDINGS.md):
-//   compression = its length at the design position (the hardpoints as stored) + RodLength +
-//   the adjuster ring - its length now. So the free length is the design length + RodLength, and
-//   the ring is a spring seat: it moves neither the damper nor the stops.
-// - Ride height is the game's too: the height above the ground of its ride-height pickup point
-//   (from the car's Blueprint, in setups-data `body`), at each axle. The game puts the hubs at
-//   y = BaseY in the body's frame, so the point sits (pickup y - BaseY) from the wheel centre.
-// - Bump stops are the game's: each suspension names a rubber stop (DA_Bumpstop_NN: length, base
-//   area, taper, Mooney-Rivlin constants C1 and C2) and a gap. With the type the Stratos uses,
-//   OnDamper, the stop sits on the damper and touches once the damper has shortened by the gap
-//   from its design length; the droop stop likewise once it has lengthened by its gap. The stop's
-//   force is the textbook Mooney-Rivlin compression of that tapered block (constants in MPa),
-//   worked slice by slice: the game's constants and shape, the standard law their names imply.
+//   compression x = its length at the design position (the hardpoints as stored) + RodLength +
+//   the adjuster ring - its length now, and it pushes with K x + ProgressiveK x^2 / 2 (only the
+//   Mini has a ProgressiveK). So the free length is the design length + RodLength, and the ring
+//   is a spring seat: it moves neither the damper nor the stops.
+// - Ride height is the game's too, on the cars that have its ride-height pickup points (from the
+//   car's Blueprint, in setups-data `body`): the height of that point above the ground, at each
+//   axle. The game puts the hubs at y = BaseY in the body's frame, so the point sits
+//   (pickup y - BaseY) from the wheel centre. On the other cars the page measures at the floor.
+// - Bump stops are the game's (acr.exe 0x144ee2673 sets them up, 0x144ee67f0 works them; ACR 0.7).
+//   Each suspension names a rubber stop (DA_Bumpstop_NN: length, base area, taper, two rubber
+//   constants) for bump and for droop, and how it is mounted:
+//     OnDamper / OnSpring  on that line: it touches once the line has shortened (bump) or
+//                          lengthened (droop) by the gap from its design length
+//     Custom               between two points of its own, one on the car side and one on the
+//                          wheel side: it touches once they are the rubber's length apart (the
+//                          gap is not used)
+//     Custom + retainer    a droop strap between two such points: it goes taut once they are
+//                          the gap apart
+//   A stop's distance is measured along the direction it had at the design position, fixed to
+//   its car-side part (a strap: the plain distance). Its force is the game's formula below.
 
-import { Corner, len, sub } from './kinematics.js';
+import { Corner, dot, len, scale, sub, turn } from './kinematics.js';
 
 const G = 9.81;
-const MPA = 1e6;
-
-/** Nominal compressive stress (Pa) of Mooney-Rivlin rubber at stretch lam (< 1). */
-const stress = (c1, c2, lam) => 2 * (c1 + c2 / lam) * (1 / (lam * lam) - lam);
 
 /**
- * Force (N) of a rubber bump stop compressed by `delta` metres. The block tapers linearly from
- * its base area to (1 - AreaReduction) of it at the tip; its slices carry the same force, each
- * at its own stretch. Unbounded as the block nears zero length.
+ * What the running game adds to a car's data mass besides its fuel: driver, co-driver and the
+ * rest (kg). Measured on the Stratos (ACR 0.7): its total reads 1036.9 kg against 822.1 in the
+ * data and 34.0 of fuel, and its springs, which sit at their design length on its default setup,
+ * carry 922 kg; less the 164.8 kg of hubs that leaves 230.7 kg for this. The other cars are
+ * taken to carry the same.
+ */
+export const CREW_KG = 230.7;
+
+/**
+ * What one spring of each axle holds up (N), with the car as the game runs it: its data mass,
+ * its fuel and the crew, less the four hubs, split front to rear by its centre of gravity.
+ */
+export function sprungLoads(car) {
+  const hubs = 2 * ((car.hub.front.Mass || 0) + (car.hub.rear.Mass || 0));
+  const sprung = car.mass + (car.fuel?.litres ?? 0) * (car.fuel?.density ?? 0.74) + CREW_KG - hubs;
+  return { front: sprung * car.frontWeight * G / 2, rear: sprung * (1 - car.frontWeight) * G / 2 };
+}
+
+/**
+ * Force (N) of a rubber stop pressed in by `delta` metres, as the game works it out:
+ *   s = L / (L - x), with x = delta but no more than 70 % of the length L
+ *   F = 2 (C1 + C2 s) (s - 1/s^2) x BaseArea x (1 - AreaReduction / s), C1 and C2 in MPa
+ * Past 70 % the rubber's force stays there, and past 85 % the game adds a rigid contact: a very
+ * stiff spring stands in for it here.
  */
 export function rubberForce(stop, delta) {
   if (!stop || delta <= 0) return 0;
   const L = stop.Length, A0 = stop.BaseArea, red = stop.AreaReduction || 0;
-  const c1 = (stop.C1Coeff || 0) * MPA, c2 = (stop.C2Coeff || 0) * MPA;
-  if (!L || !A0 || !(c1 + c2)) return 0;
-  const N = 24;
-  const areas = Array.from({ length: N }, (_, i) => A0 * (1 - red * (i + 0.5) / N));
-  // the stretch of a slice of area A under force F: stress(lam) = F / A, stress falls as lam rises
-  const stretch = (F, A) => {
-    let lo = 1e-4, hi = 1;
-    for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (stress(c1, c2, m) > F / A) lo = m; else hi = m; }
-    return (lo + hi) / 2;
-  };
-  const compression = F => L - areas.reduce((s, A) => s + stretch(F, A) * L / N, 0);
-  if (delta >= L * 0.999) return Infinity;
-  let lo = 0, hi = 1e3;
-  while (compression(hi) < delta && hi < 1e9) hi *= 4;
-  for (let i = 0; i < 50; i++) { const m = (lo + hi) / 2; if (compression(m) < delta) lo = m; else hi = m; }
-  return (lo + hi) / 2;
+  const c1 = stop.C1Coeff || 0, c2 = stop.C2Coeff || 0;
+  if (!L || !A0) return 0;
+  const x = Math.min(delta, 0.7 * L);
+  const s = L / (L - x);
+  const rubber = 2 * (c1 + c2 * s) * (s - 1 / (s * s)) * A0 * (1 - red / s) * 1e6;
+  return rubber + (delta > HARD_AT * L ? HARD_RATE * (delta - HARD_AT * L) : 0);
+}
+/** The share of its length a stop can be pressed in before the game's rigid contact takes over. */
+export const HARD_AT = 0.85;
+const HARD_RATE = 2e7; // N/m, in place of that rigid contact
+
+/** The spring's force (N) at compression x (m): nothing when it is slack, it never pulls. */
+export function springForce(hub, k, x) {
+  if (x <= 0) return 0;
+  const packer = hub.PackerRange && x > hub.PackerRange ? (x - hub.PackerRange) * 500000 : 0;
+  return k * x + 0.5 * (hub.ProgressiveK || 0) * x * x + packer;
+}
+/** Its rate (N/m) there. */
+export const springRate = (hub, k, x) => k + (hub.ProgressiveK || 0) * Math.max(0, x);
+
+/**
+ * One stop as the game sets it up at the design position (every part at its stored place).
+ * -> { ...the rubber's data, asset, gap, mount: 'damper' | 'spring' | 'own', retainer,
+ *      b1, p1 (car side, where the game anchors it), b2, p2 (wheel side), dir (unit, fixed to b1),
+ *      workDist, line (when on the spring or damper line), length0 (that line's design length) }
+ * or null when the suspension has no such stop (or one the game itself refuses: a droop stop on
+ * the spring).
+ */
+function makeStop(susp, which, lines, rodLength) {
+  const up = which === 'up';
+  const def = up ? susp.BpUpDef : susp.BpDnDef;
+  const type = (up ? susp.BpUpType : susp.BpDnType) ?? 0;
+  if (!def?.stop) return null;
+  const rubber = def.stop, L = rubber.Length, gap = def.Gap || 0;
+  const out = { ...rubber, gap, retainer: false, workDist: L };
+  if (type === 1 || type === 2) {
+    if (type === 1 && !up) return null;
+    const line = type === 1 ? lines.spring : lines.damper;
+    const d = sub(line.hubPoint, line.carPoint), dist = len(d);
+    // the car-side anchor slides along the line: `gap` (and the rod length) of free travel, then
+    // the rubber's length. A droop stop's anchor ends up beyond the wheel-side point.
+    const shift = up ? dist - gap - L - rodLength : dist + gap + L + rodLength;
+    Object.assign(out, { mount: type === 1 ? 'spring' : 'damper', line, length0: dist,
+      b1: line.carBody, p1: [0, 1, 2].map(i => line.carPoint[i] + d[i] / dist * shift),
+      b2: line.hubBody, p2: line.hubPoint });
+  } else {
+    const P = up ? 'BpUp' : 'BpDn';
+    if (!susp[`${P}CarAttachment`] || !susp[`${P}HubAttachment`]) return null;
+    Object.assign(out, { mount: 'own',
+      b1: susp[`${P}CarAttachmentBody`] || 'car', p1: susp[`${P}CarAttachment`],
+      b2: susp[`${P}HubAttachmentBody`] || 'hub', p2: susp[`${P}HubAttachment`] });
+    if (!up && susp.BpDnRetainer) { out.retainer = true; out.workDist = gap; }
+  }
+  const d = sub(out.p2, out.p1);
+  out.dist0 = len(d);
+  out.dir = scale(d, 1 / out.dist0);
+  return out;
 }
 
 export class Axle {
@@ -64,8 +130,9 @@ export class Axle {
     this.corner = new Corner(susp);
     this.hub = car.hub[which];
     this.baseY = car.baseY[which];
-    // the ride-height point relative to the wheel centre at the design position (m, up +)
-    this.rideRef = car.rideRef[which];
+    // the ride-height point relative to the wheel centre at the design position (m, up +);
+    // null on a car the page has no reference height for
+    this.rideRef = car.rideRef?.[which] ?? null;
     this.track = car.track[which];
     this.spring = {
       carBody: susp.SpringCarAttachmentBody || 'car', carPoint: susp.SpringCarAttachment,
@@ -75,30 +142,24 @@ export class Axle {
       carBody: susp.DamperCarAttachmentBody || 'car', carPoint: susp.DamperCarAttachment,
       hubBody: susp.DamperHubAttachmentBody || 'hub', hubPoint: susp.DamperHubAttachment,
     };
-    // EBumpstopType: 0 Custom, 1 OnSpring, 2 OnDamper. Custom has its own mounting points,
-    // which no car in the game uses yet; it is left out rather than guessed.
-    const onLine = type => (type === 1 ? this.spring : type === 2 ? this.damper : null);
-    this.stops = {
-      up: susp.BpUpDef?.stop && onLine(susp.BpUpType) ? { ...susp.BpUpDef.stop, gap: susp.BpUpDef.Gap || 0, line: onLine(susp.BpUpType) } : null,
-      down: susp.BpDnDef?.stop && onLine(susp.BpDnType) ? { ...susp.BpDnDef.stop, gap: susp.BpDnDef.Gap || 0, line: onLine(susp.BpDnType) } : null,
-    };
+    const lines = { spring: this.spring, damper: this.damper };
+    this.stops = { up: makeStop(susp, 'up', lines, this.hub.RodLength || 0), down: makeStop(susp, 'down', lines, this.hub.RodLength || 0) };
     this.hasToe = susp.Joints.some(j => j.IsSteeringRod);
     // design state; the rod's length change per metre of Toe, as the game sets it
     this.design = this.corner.solve(0, 0);
     const rodJoint = susp.Joints.find(j => j.IsSteeringRod);
     this.rodSign = rodJoint ? (-Math.sign(rodJoint.Attachment_Outside[2]) || 1) : 1;
-    for (const s of Object.values(this.stops)) if (s) s.length0 = this.lineLength(this.design, s.line);
     // the car's own default (the physics asset's hub data), the reference for "change from default"
     this.ring0 = this.hub.AdjusterRing ?? 0;
     this.k0 = this.hub.K;
     // as the game sets it: the spring's design length, plus the rod length
     this.freeLength = this.lineLength(this.design, this.spring) + (this.hub.RodLength || 0);
-    // What the springs carry. The game runs the car heavier than its data's MassKG: with fuel
-    // (46 L) and driver and co-driver aboard (1036.9 kg in the running game, against 822.1), and
-    // there, on its own default setup, it rests at the design position (springs within half a
-    // millimetre of their design length, read from the running game). So each corner's sprung
-    // load is what the default spring and ring push with at the design position.
-    this.load = this.forces(0, 0, this.ring0, this.k0).wheel;
+    // What the springs carry: the car's weight as the game runs it (sprungLoads). On most cars
+    // that is, within a few millimetres of travel, what the car's own spring and ring (its
+    // physics data) push with at the design position: `designLoad`. Not on the Fulvia and the
+    // Mini, whose data springs hold much less there (and less so the Alfa GTA): those rest lower.
+    this.designLoad = this.forces(0, 0, this.ring0, this.k0).wheel;
+    this.load = sprungLoads(car)[which];
     this.sprungMass = this.load / G;
     this.cornerMass = this.sprungMass + (this.hub.Mass || 0);
   }
@@ -120,27 +181,44 @@ export class Axle {
 
   motionRatio(travel, rod) { return this.ratio(travel, rod, this.spring); }
 
-  /** How far each stop is compressed (m, along its line) at this state: > 0 when touching. */
+  /** How far one stop is pressed in (m) at this state: > 0 when touching (a strap: when taut). */
+  compressionOf(stop, state) {
+    const d = sub(Corner.at(state, stop.b2, stop.p2), Corner.at(state, stop.b1, stop.p1));
+    return stop.retainer ? len(d) - stop.workDist : stop.workDist - dot(d, turn(state.poses[stop.b1], stop.dir));
+  }
+
+  /** How far each stop is compressed (m) at this state: > 0 when touching. */
   stopCompression(state) {
     const out = {};
     const { up, down } = this.stops;
-    if (up) out.up = up.length0 - up.gap - this.lineLength(state, up.line);
-    if (down) out.down = this.lineLength(state, down.line) - (down.length0 + down.gap);
+    if (up) out.up = this.compressionOf(up, state);
+    if (down) out.down = this.compressionOf(down, state);
     return out;
   }
 
+  /** A stop's compression gained per metre of wheel travel (bump +), at this travel. */
+  stopRatio(which, travel, rod) {
+    const h = 1e-4, s = this.stops[which];
+    const up = this.compressionOf(s, this.corner.solve(travel + h, rod));
+    const dn = this.compressionOf(s, this.corner.solve(travel - h, rod));
+    this.corner.solve(travel, rod);
+    return (up - dn) / (2 * h);
+  }
+
   /**
-   * Wheel travels (m, bump +) where each stop's rubber starts to touch and where it is squashed
-   * flat: { bump, bumpEnd, droop, droopEnd } (null where the axle has no such stop). Geometry only:
-   * the same for every setup.
+   * Wheel travels (m, bump +) where each stop starts to touch and where the game's rigid contact
+   * takes over (85 % of the rubber's length): { bump, bumpEnd, droop, droopEnd } (null where the
+   * axle has no such stop, or the wheel never gets there). Geometry only: the same for every setup.
    */
   stopTravels() {
     if (this._stopTravels) return this._stopTravels;
     const comp = (t, which) => this.stopCompression(this.corner.solve(t, 0))[which];
     // walk out from the design position in 2 mm steps until the compression passes `target`,
-    // then bisect; null if the geometry runs out first
+    // then bisect; null if the geometry runs out first. A stop already past it at the design
+    // position is looked for the other way.
     const find = (which, dir, target) => {
       let a = 0, ca = comp(0, which) - target;
+      if (ca > 0) dir = -dir;
       for (let i = 1; i <= 150; i++) {
         const b = dir * i * 0.002;
         let cb;
@@ -159,8 +237,8 @@ export class Axle {
     };
     const { up, down } = this.stops;
     this._stopTravels = {
-      bump: up ? find('up', 1, 0) : null, bumpEnd: up ? find('up', 1, up.Length) : null,
-      droop: down ? find('down', -1, 0) : null, droopEnd: down ? find('down', -1, down.Length) : null,
+      bump: up ? find('up', 1, 0) : null, bumpEnd: up ? find('up', 1, HARD_AT * up.Length) : null,
+      droop: down ? find('down', -1, 0) : null, droopEnd: down ? find('down', -1, HARD_AT * down.Length) : null,
     };
     this.corner.solve(0, 0);
     return this._stopTravels;
@@ -169,22 +247,25 @@ export class Axle {
   /** Forces at this travel: spring and stops along their lines, and what they hold at the wheel. */
   forces(travel, rod, ring, k) {
     const st = this.corner.solve(travel, rod);
-    const spring = Math.max(0, k * (this.freeLength + ring - this.springLength(st)));
+    const x = this.freeLength + ring - this.springLength(st);
+    const spring = springForce(this.hub, k, x);
     const c = this.stopCompression(st);
     const up = rubberForce(this.stops.up, c.up ?? 0);
     const down = rubberForce(this.stops.down, c.down ?? 0);
     const mrS = this.ratio(travel, rod, this.spring);
-    const mrUp = this.stops.up ? this.ratio(travel, rod, this.stops.up.line) : 0;
-    const mrDn = this.stops.down ? this.ratio(travel, rod, this.stops.down.line) : 0;
-    return { spring, up, down, c, mrS, mrUp, mrDn, wheel: spring * mrS + up * mrUp - down * mrDn };
+    // a stop's hold on the wheel: its compression gained per metre of bump (a droop stop loses
+    // compression in bump, so it pulls the wheel down: mrDn is that loss)
+    const mrUp = this.stops.up ? this.stopRatio('up', travel, rod) : 0;
+    const mrDn = this.stops.down ? -this.stopRatio('down', travel, rod) : 0;
+    return { spring, x, up, down, c, mrS, mrUp, mrDn, wheel: spring * mrS + up * mrUp - down * mrDn };
   }
 
   /** Wheel travel (bump +) where spring and stops hold the load, for this ring and spring rate. */
   staticTravel(ring, k, rod) {
+    // past the end of what the links can reach, the wheel is held: a bump that far carries
+    // anything, a droop that far nothing
     const f = t => {
-      const F = this.forces(t, rod, ring, k);
-      // a stop pressed past its length pushes without limit: keep the sign, clip the size
-      return Math.max(-1e12, Math.min(1e12, F.wheel)) - this.load;
+      try { return this.forces(t, rod, ring, k).wheel - this.load; } catch { return t > 0 ? 1e12 : -1e12; }
     };
     let lo = -0.15, hi = 0.15, flo = f(lo);
     for (let i = 0; i < 44; i++) {
@@ -194,11 +275,18 @@ export class Axle {
     return (lo + hi) / 2;
   }
 
+  /** The values a setup gives this axle, with the car's own where the car has no such setting. */
+  values(v) {
+    return { ring: v.ring ?? this.ring0, k: v.k ?? this.k0, camber: v.camber ?? this.hub.StaticCamber ?? 0, toe: v.toe ?? 0 };
+  }
+
   /**
-   * values: { ring, k, camber (deg, the setting), toe (m, the setting) }, tyreRadius (m)
-   * -> every derived measurement of this axle, plus the solved state for the 3D view.
+   * values: { ring, k, camber (deg, the setting), toe (m, the setting) } (a missing one: the
+   * car's own), tyreRadius (m) -> every derived measurement of this axle, plus the solved state
+   * for the 3D view.
    */
-  measure(values, tyreRadius) {
+  measure(given, tyreRadius) {
+    const values = this.values(given);
     const rod = this.hasToe ? this.rodSign * (values.toe || 0) : 0;
     const deg = r => r * 180 / Math.PI;
     // the toe the setting alone gives, at the design height: what the Toe value means
@@ -212,24 +300,24 @@ export class Axle {
     const soft = this.forces(travel - dt, rod, values.ring, values.k).wheel;
     this.corner.solve(travel, rod);
     const wheelRate = (stiff - soft) / (2 * dt);
-    const springRate = values.k * F.mrS * F.mrS;
+    const rate = springRate(this.hub, values.k, F.x) * F.mrS * F.mrS;
     const toeIn = deg(state.toeIn - this.design.toeIn);
     const camberKin = deg(state.camber - this.design.camber);
     const stopInfo = (s, comp, force, mr) => s && {
-      asset: s.asset, gap: s.gap, length: s.Length,
-      free: -comp, // metres left along the line before it touches; negative = compressed
+      asset: s.asset, gap: s.gap, length: s.Length, mount: s.mount, retainer: s.retainer,
+      free: -comp, // metres left before it touches; negative = compressed
       freeAtWheel: mr ? -comp / mr : null,
       force, share: force * mr / this.load,
       compression: Math.max(0, comp), compressionShare: Math.max(0, comp) / s.Length,
     };
     return {
       state, travel,
-      rideHeight: tyreRadius + this.rideRef - travel,
+      rideHeight: this.rideRef === null ? null : tyreRadius + this.rideRef - travel,
       rideChange: this.travelAtDefault === undefined ? null : this.travelAtDefault - travel,
       motionRatio: F.mrS,
-      wheelRate, springRate,
+      wheelRate, springRate: rate,
       frequency: Math.sqrt(wheelRate / this.sprungMass) / (2 * Math.PI),
-      camber: (values.camber ?? 0) + camberKin,
+      camber: values.camber + camberKin,
       camberGain: camberKin,
       toeOut: -toeIn, // per wheel, degrees, at this ride height; positive = toe-out
       toeSetting,
@@ -240,7 +328,8 @@ export class Axle {
   }
 
   /** The car's own default setup, the reference "change from default" compares against. */
-  setDefault(values) {
+  setDefault(given) {
+    const values = this.values(given);
     this.travelAtDefault = undefined;
     const rod = this.hasToe ? this.rodSign * (values.toe || 0) : 0;
     this.travelAtDefault = this.staticTravel(values.ring, values.k, rod);

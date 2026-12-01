@@ -182,7 +182,8 @@ const UNEDITED = {
 
 /**
  * Add a setup. `values` is one value per axle (param ids), `meta` = { name, track, surface,
- * carId, version, author?, template? }. The template is a save setup of the same car whose key
+ * carId, version, author?, template?, unedited? }. `unedited`: this car's own settings the game
+ * writes and the page does not edit ({ key: value }), on top of the ones every car has. The template is a save setup of the same car whose key
  * order and unedited keys are copied (the newest one when not given). Returns a new save; the
  * input is not modified.
  */
@@ -197,9 +198,10 @@ export function addSetup(save, params, values, meta, now = new Date()) {
   const written = new Map();
   for (const p of params) for (const k of p.corners) written.set(k, toSave(p, values[p.id]));
   const keys = template ? template.params.map(([k]) => text(k)) : [];
-  for (const k of [...written.keys(), ...Object.keys(UNEDITED)]) if (!keys.includes(k)) keys.push(k);
+  const unedited = { ...UNEDITED, ...meta.unedited };
+  for (const k of [...written.keys(), ...Object.keys(unedited)]) if (!keys.includes(k)) keys.push(k);
   const kept = template ? Object.fromEntries(template.params.map(([k, v]) => [text(k), v])) : {};
-  const pairs = keys.map(k => [k, written.get(k) ?? kept[k] ?? UNEDITED[k]]).filter(([, v]) => v !== undefined);
+  const pairs = keys.map(k => [k, written.get(k) ?? kept[k] ?? unedited[k]]).filter(([, v]) => v !== undefined);
   car.setups.push({
     flags: 2, marker: 255, one: 1,
     name: meta.name, author: meta.author ?? (template ? template.author : ''), ticks: dateToTicks(now),

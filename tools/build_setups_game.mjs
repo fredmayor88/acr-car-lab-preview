@@ -37,7 +37,7 @@ for (const slug of slugs) {
   const data = read(`setups-data/${slug}.json`);
   // every disc a setup can pick, so the page can size whichever one is chosen
   const discs = data.params.filter(p => p.suffix === 'Disc').flatMap(p => p.options.map(o => o.id));
-  const car = await loadCar(paks, schemas, { ...data.assets, wheelsSet: data.wheelsSet, discs });
+  const car = await loadCar(paks, schemas, { asset: data.asset, wheelsSet: data.wheelsSet, discs });
   // the game version is the one build_setups_data.py read from this same install
   const doc = { slug, gameVersion: data.gameVersion, car, stages };
   writeFileSync(new URL(`setups-data/${slug}.game.json`, ROOT), JSON.stringify(doc, null, 1) + '\n');

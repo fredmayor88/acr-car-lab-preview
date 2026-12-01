@@ -73,7 +73,12 @@ test('a rubber bump stop: nothing before contact, then progressively stiffer', a
   for (let i = 1; i < f.length; i++) assert.ok(f[i] > f[i - 1]);
   // stiffer per millimetre the further in: progressive
   assert.ok((f[3] - f[2]) / 10 > (f[1] - f[0]) / 3);
-  assert.equal(rubberForce(stop, 0.03), Infinity);
+  // the game's own formula (acr.exe 0x144ee67f0): at 10 mm in, s = 1.5
+  const s = 1.5, at10 = 2 * (0.75 + 0.16 * s) * (s - 1 / (s * s)) * 0.002 * (1 - 0.35 / s) * 1e6;
+  assert.ok(Math.abs(f[2] - at10) < 1e-6);
+  // past 70 % of its length the rubber adds nothing more; past 85 % a rigid contact takes over
+  assert.equal(rubberForce(stop, 0.022), rubberForce(stop, 0.025));
+  assert.ok(rubberForce(stop, 0.03) > 5 * rubberForce(stop, 0.025));
   // a straight block of the same rubber is stiffer than the tapered one
   assert.ok(rubberForce({ ...stop, AreaReduction: 0 }, 0.005) > f[1]);
 });

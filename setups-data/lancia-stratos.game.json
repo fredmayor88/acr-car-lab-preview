@@ -4,6 +4,10 @@
  "car": {
   "name": "Lancia Stratos HF",
   "mass": 822.0999755859375,
+  "fuel": {
+   "litres": 46,
+   "density": 0.74
+  },
   "inertia": [
    869,
    855,
@@ -28,6 +32,8 @@
     "HelperRange": 0,
     "StaticCamber": -2.0999999046325684,
     "Damper": {
+     "FastThresholdBump": 0.10000000149011612,
+     "FastThresholdRebound": 0.10000000149011612,
      "Slow": {
       "Bump": 4250,
       "Rebound": 6750
@@ -35,9 +41,7 @@
      "Fast": {
       "Bump": 3750,
       "Rebound": 6750
-     },
-     "FastThresholdBump": 0.10000000149011612,
-     "FastThresholdRebound": 0.10000000149011612
+     }
     }
    },
    "rear": {
@@ -48,6 +52,8 @@
     "HelperRange": 0,
     "StaticCamber": -1.899999976158142,
     "Damper": {
+     "FastThresholdBump": 0.15000000596046448,
+     "FastThresholdRebound": 0.15000000596046448,
      "Slow": {
       "Bump": 2250,
       "Rebound": 5250
@@ -55,11 +61,13 @@
      "Fast": {
       "Bump": 2000,
       "Rebound": 5250
-     },
-     "FastThresholdBump": 0.15000000596046448,
-     "FastThresholdRebound": 0.15000000596046448
+     }
     }
    }
+  },
+  "arb": {
+   "front": 3250,
+   "rear": 2500
   },
   "suspension": {
    "front": {
@@ -259,7 +267,8 @@
       "IsSteeringRod": 0,
       "IsSymmetrical": true
      }
-    ]
+    ],
+    "asset": "DA_LanciaStratosHF_Suspension_Front"
    },
    "rear": {
     "HubInertiaBox": [
@@ -458,7 +467,8 @@
       "IsSteeringRod": true,
       "IsSymmetrical": true
      }
-    ]
+    ],
+    "asset": "DA_LanciaStratosHF_Suspension_Rear"
    }
   },
   "compounds": {
@@ -598,6 +608,7 @@
       "mass": 10.899999618530273,
       "stiffnessDeflated": 35500,
       "stiffnessPerPsi": 5320,
+      "damping": 400,
       "pressureIdeal": 28,
       "code": "145/85R15",
       "model": "Pirelli Sottozero Snow SA 135/85R15",
@@ -612,6 +623,7 @@
       "mass": 10.899999618530273,
       "stiffnessDeflated": 35500,
       "stiffnessPerPsi": 5320,
+      "damping": 400,
       "pressureIdeal": 28,
       "code": "145/85R15",
       "model": "Pirelli Sottozero Snow SA 135/85R15",
@@ -628,6 +640,7 @@
       "mass": 10.899999618530273,
       "stiffnessDeflated": 35500,
       "stiffnessPerPsi": 5320,
+      "damping": 400,
       "pressureIdeal": 28,
       "code": "145/85R15",
       "model": "Pirelli Sottozero Snow SA 135/85R15",
@@ -642,6 +655,7 @@
       "mass": 10.899999618530273,
       "stiffnessDeflated": 35500,
       "stiffnessPerPsi": 5320,
+      "damping": 400,
       "pressureIdeal": 28,
       "code": "145/85R15",
       "model": "Pirelli Sottozero Snow SA 135/85R15",

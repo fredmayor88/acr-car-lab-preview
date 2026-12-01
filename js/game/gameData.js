@@ -71,12 +71,12 @@ async function table(paks, schemas, key) {
 /** A tyre physics asset: its TyreData, and the pressure data from its tyre model. */
 function tyreData(pkg, schemas) {
   const c = decodeAsset(pkg, schemas, 'TyreCompoundAsset').Data;
-  return { ...c.Data, pressure: c.ModelData?.PressureData ?? {} };
+  return { ...TYRE_DEFAULTS, ...c.Data, pressure: c.ModelData?.PressureData ?? {} };
 }
 
-/** '271x20' / '267x9dot5' in a disc id -> metres. */
+/** '271x20' / '267x9dot5' / '280x9.6' in a disc id -> metres. */
 export function discSize(id) {
-  const m = /_(\d+(?:dot\d+)?)x(\d+(?:dot\d+)?)_/.exec(id || '');
+  const m = /_(\d+(?:(?:dot|\.)\d+)?)x(\d+(?:(?:dot|\.)\d+)?)_/.exec(id || '');
   const n = x => Number(x.replace('dot', '.')) / 1000;
   return m ? { diameter: n(m[1]), thickness: n(m[2]) } : null;
 }
@@ -89,7 +89,18 @@ export function tyreSize(code) {
   return { width: w, radius: (Number(m[3]) * 0.0254) / 2 + w * Number(m[2]) / 100 };
 }
 
-/** A suspension asset, with its bump stops (bump and droop) resolved to their rubber data. */
+// A value equal to its class default is not stored in an asset. These are the defaults the page's
+// numbers need, read out of the classes' constructors in acr.exe (ACR 0.7; FINDINGS.md, "Class
+// defaults"): the rubber stop (0x144f853e0), the tyre (0x144f90a00), the hub's damper knee speeds
+// (0x144f907a0).
+const BUMPSTOP_DEFAULTS = { Length: 0.05, BaseArea: 0.0005, AreaReduction: 0.25, C1Coeff: 0.45, C2Coeff: 0.15, DampingBump: 0, DampingRebound: 500 };
+const TYRE_DEFAULTS = { Width: 0.15, VerticalStiffnessDeflated: 50000, DamperRate0: 400 };
+const DAMPER_KNEE_DEFAULT = 0.2;
+
+/**
+ * A suspension asset (a Content path, no extension), with its bump stops (bump and droop)
+ * resolved to their rubber data.
+ */
 async function suspension(paks, schemas, path) {
   const pkg = await paks.package(MOUNT + path + '.uasset');
   const susp = decodeAsset(pkg, schemas, 'CustomSuspension');
@@ -98,20 +109,29 @@ async function suspension(paks, schemas, path) {
     const ref = importedPackage(pkg, def?.Bumpstop);
     if (!ref) continue;
     const stop = decodeAsset(await paks.package(MOUNT + ref.replace(/^\/Game\//, '') + '.uasset'), schemas, 'Bumpstop');
-    def.stop = { asset: ref.split('/').pop(), ...stop };
+    def.stop = { asset: ref.split('/').pop(), ...BUMPSTOP_DEFAULTS, ...stop };
   }
   return susp;
 }
 
 /**
- * cfg = { car: asset path of DA_<Car>, suspensionFront, suspensionRear, wheelsSet: DT row,
- *         discs: [disc ids to size] }
+ * cfg = { asset: the car's physics asset, 'DA_<Car>', wheelsSet: DT row, discs: [disc ids to size] }
+ * The car names its two suspension assets itself (three cars use another car's).
  */
 export async function loadCar(paks, schemas, cfg) {
   await paks.load();
-  const car = decodeAsset(await paks.package(MOUNT + cfg.car + '.uasset'), schemas, 'CarData');
-  const front = await suspension(paks, schemas, cfg.suspensionFront);
-  const rear = await suspension(paks, schemas, cfg.suspensionRear);
+  const carPath = paks.find(`/${cfg.asset}.uasset`);
+  if (!carPath) throw new Error(`Not in the game files: ${cfg.asset}`);
+  const carPkg = await paks.package(carPath);
+  const car = decodeAsset(carPkg, schemas, 'CarData');
+  const suspOf = async key => {
+    const ref = importedPackage(carPkg, car.Suspensions[key]);
+    if (!ref) throw new Error(`${cfg.asset}: no ${key} suspension asset`);
+    const path = ref.replace(/^\/Game\//, '');
+    return { ...await suspension(paks, schemas, path), asset: path.split('/').pop() };
+  };
+  const front = await suspOf('CustomFront');
+  const rear = await suspOf('CustomRear');
 
   const [wheelsSets, wheels, tires, discs] = await Promise.all(
     ['WheelsSets', 'Wheels', 'Tires', 'Discs'].map(k => table(paks, schemas, k)));
@@ -167,15 +187,23 @@ export async function loadCar(paks, schemas, cfg) {
   }
 
   const s = car.Suspensions;
+  for (const hub of [s.HubFront, s.HubRear]) {
+    hub.Damper = { FastThresholdBump: DAMPER_KNEE_DEFAULT, FastThresholdRebound: DAMPER_KNEE_DEFAULT, ...hub.Damper };
+  }
   return {
     name: car.ScreenName,
     mass: car.MassKG,
+    // what is in the tank at the start (litres) and its density (kg/l): the class defaults where
+    // the car's data holds none (acr.exe 0x144f910c0: density 0.74, no fuel)
+    fuel: { litres: car.FuelData?.Fuel ?? 0, density: car.FuelData?.FuelDensity ?? 0.74 },
     inertia: car.Inertia, // kg·m², in the suspension's axes: x pitch, y yaw, z roll
     wheelbase: s.Wheelbase,
     frontWeight: s.CgLocation,
     track: { front: s.TrackFront, rear: s.TrackRear },
     baseY: { front: s.BaseYFront, rear: s.BaseYRear },
     hub: { front: s.HubFront, rear: s.HubRear },
+    // the anti-roll bars of the car's own data: what a car with no such setting runs
+    arb: { front: car.ARBFront?.K ?? 0, rear: car.ARBRear?.K ?? 0 },
     suspension: { front, rear },
     compounds,
     discs: discSizes,

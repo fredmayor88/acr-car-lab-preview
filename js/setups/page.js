@@ -104,17 +104,31 @@ const DEV = location.hostname === 'localhost' && new URLSearchParams(location.se
 
 function useGame(game) {
   S.game = game;
-  // where the game measures ride height, from the wheel centre (the Blueprint's pickup points;
-  // the hubs sit at BaseY in the body's frame)
-  game.rideRef = Object.fromEntries(['front', 'rear'].map(w => [w, S.data.body.pickup[w][1] - game.baseY[w]]));
-  game.boxes = S.data.body.boxes;
-  game.crew = { driverEye: S.data.body.driverEye, coDriverEye: S.data.body.coDriverEye, fuelTank: S.data.body.fuelTank, floorY: S.data.body.floorY };
+  const body = S.data.body;
+  const wb = game.wheelbase, z = { front: wb * (1 - game.frontWeight), rear: -wb * game.frontWeight };
+  // The floor: the bottom of the game's collision boxes, as a plane in the body's frame (level,
+  // or tilted on the cars whose body the game draws at a pitch). Two cars' boxes reach the ground
+  // or below it at the design position (the game does not rest the car on them): those have no
+  // floor here.
+  const slope = body.floorSlope || 0;
+  const floor0 = Math.min(...body.boxes.map(b => b.centre[1] - b.half[1] - slope * b.centre[2]));
+  const floorAt = w => floor0 + slope * z[w];
+  const tyre = Object.values(game.compounds)[0];
+  const clear = w => floorAt(w) - (game.baseY[w] - tyre[w].tyre.radius);
+  const hasFloor = Math.min(clear('front'), clear('rear')) > 0.04;
+  game.floor = hasFloor ? { y0: floor0, slope } : null;
+  // Where ride height is measured, from the wheel centre (the hubs sit at BaseY in the body's
+  // frame): the game's own pickup points, on the cars whose Blueprint has them. The others have
+  // nothing to measure from that can be trusted (their collision boxes sit anywhere from 20 mm
+  // above the ground to below it), so their ride height is shown against the default setup.
+  game.rideKind = body.pickup ? 'pickup' : 'none';
+  game.rideRef = body.pickup ? Object.fromEntries(['front', 'rear'].map(w => [w, body.pickup[w][1] - game.baseY[w]])) : null;
+  game.floorSlope = slope;
+  game.boxes = body.boxes;
+  game.crew = { driverEye: body.driverEye, coDriverEye: body.coDriverEye, fuelTank: body.fuelTank, floorY: hasFloor ? floor0 : null };
   S.axles = { front: new Axle(game, 'front'), rear: new Axle(game, 'rear') };
   const def = S.data.setups.find(s => s.surface === 'Tarmac') ?? S.data.setups[0];
-  for (const w of ['front', 'rear']) {
-    S.axles[w].setDefault(axleValues(w, { ...def.values,
-      [`Suspensions.${cap(w)}.AdjusterRing`]: S.axles[w].ring0, [`Suspensions.${cap(w)}.SpringStiffness`]: S.axles[w].k0 }));
-  }
+  for (const w of ['front', 'rear']) S.axles[w].setDefault(axleValues(w, def.values));
 }
 
 const cap = w => w[0].toUpperCase() + w.slice(1);
@@ -122,14 +136,30 @@ const cap = w => w[0].toUpperCase() + w.slice(1);
 function axleValues(which, v) {
   const A = cap(which);
   return {
+    // a setting the car does not have stays undefined: the axle then uses the car's own value
     ring: v[`Suspensions.${A}.AdjusterRing`], k: v[`Suspensions.${A}.SpringStiffness`],
-    camber: v[`Wheels.${A}.Camber`] ?? 0, toe: v[`Wheels.${A}.Toe`] ?? 0,
+    camber: v[`Wheels.${A}.Camber`], toe: v[`Wheels.${A}.Toe`],
   };
 }
 
+/**
+ * The car's settings with the legal range each has on `surface`: a few cars give a setting its
+ * own range per surface (gravel springs softer than the tarmac range allows).
+ */
+const paramsBySurface = new Map();
+function paramsFor(surface) {
+  const key = surface ?? '';
+  if (!paramsBySurface.has(key)) {
+    paramsBySurface.set(key, S.data.params.map(p => (p.bySurface?.[key] ? { ...p, ...p.bySurface[key] } : p)));
+  }
+  return paramsBySurface.get(key);
+}
+/** The settings as the setup on screen has them. */
+const P = () => paramsFor(S.current?.surface);
+
 /** The tyre's vertical stiffness (N/m): its deflated carcass plus a gain per psi of pressure. */
 function tyreStiffness(tyre, psi) {
-  return (tyre.stiffnessDeflated || 40000) + (tyre.stiffnessPerPsi || 0) * (psi ?? tyre.pressureIdeal ?? 25);
+  return tyre.stiffnessDeflated + (tyre.stiffnessPerPsi || 0) * (psi ?? tyre.pressureIdeal ?? 25);
 }
 
 function compute() {
@@ -223,7 +253,9 @@ function download(bytes, name) {
 /** Add the setup being edited to the save file and download it. `msg` shows why not; -> saved? */
 async function saveToGame({ name, track, surface }, msg) {
   if (DEV) return say(msg, 'Development mode reads the save file but never writes it.', true), false;
-  const bad = problems(S.data.params, S.current.values);
+  // the values have to be legal on the surface the setup is saved for
+  const params = paramsFor(surface || null);
+  const bad = problems(params, S.current.values);
   if (!name) return say(msg, 'Give the setup a name.', true), false;
   if (bad.length) return say(msg, `Fix ${bad.length} value${bad.length > 1 ? 's' : ''} first.`, true), false;
   if (!track) return say(msg, 'Pick a stage.', true), false;
@@ -233,8 +265,11 @@ async function saveToGame({ name, track, surface }, msg) {
     const version = versions.sort(cmpVersion).pop() ?? `${S.data.gameVersion}.0.0`;
     const template = S.current.kind === 'save'
       ? base.cars.find(c => (c.id.s ?? c.id) === S.data.saveId)?.setups[S.current.index] : undefined;
-    const next = addSetup(base, S.data.params, S.current.values,
-      { name, track, surface: surface || null, carId: S.data.saveId, version, template });
+    // settings the game writes that the page does not edit (an engine map): from a setup of
+    // this car in the file, else the game default's for that surface
+    const unedited = (S.data.setups.find(d => d.surface === surface) ?? S.data.setups[0]).unedited;
+    const next = addSetup(base, params, S.current.values,
+      { name, track, surface: surface || null, carId: S.data.saveId, version, template, unedited });
     const bytes = serializeSave(next);
     parseSave(bytes); // never hand over something this reader could not read back
     download(bytes, SAVE_FILE);
@@ -329,7 +364,7 @@ function say(el, text, bad) { el.textContent = text; el.classList.toggle('bad', 
 // ------------------------------------------------------------------ choosing a setup
 
 function pick(src) {
-  if (S.current && changed(S.data.params, S.current.values, S.current.base).size
+  if (S.current && changed(P(), S.current.values, S.current.base).size
       && !confirm('Your changes to this setup are not saved. Switch anyway?')) return;
   let name, values, surface, track = null, version = null, index = null;
   if (src.kind === 'default') {
@@ -338,7 +373,7 @@ function pick(src) {
   } else {
     const s = S.mine.find(x => x.time.getTime() + x.name === src.key);
     const def = S.data.setups.find(d => d.surface === s.surface) ?? S.data.setups[0];
-    name = s.name; values = settle(S.data.params, { ...def.values, ...valuesFromSave(S.data.params, s.raw) });
+    name = s.name; values = settle(paramsFor(s.surface), { ...def.values, ...valuesFromSave(S.data.params, s.raw) });
     surface = s.surface; track = s.track; version = s.version; index = s.index;
   }
   S.current = { ...src, name, values, base: { ...values }, surface, track, version, index };
@@ -348,7 +383,7 @@ function pick(src) {
 }
 
 function setValue(id, v) {
-  S.current.values = settle(S.data.params, { ...S.current.values, [id]: v });
+  S.current.values = settle(P(), { ...S.current.values, [id]: v });
   S.saved = '';
   anchored(id, renderAll);
 }
@@ -378,7 +413,7 @@ function setupFor(w) {
     ring: v[`Suspensions.${A}.AdjusterRing`], k: v[`Suspensions.${A}.SpringStiffness`], toe: v[`Wheels.${A}.Toe`] ?? 0,
     slowBump: v[`Dampers.${A}.SlowBump`], slowRebound: v[`Dampers.${A}.SlowRebound`],
     fastBump: v[`Dampers.${A}.FastBump`], fastRebound: v[`Dampers.${A}.FastRebound`],
-    arb: v[`Axles.${A}.ARBStiffness`] ?? 0,
+    arb: v[`Axles.${A}.ARBStiffness`] ?? S.game.arb?.[w] ?? 0,
   };
 }
 
@@ -388,12 +423,13 @@ function setupFor(w) {
  * centres, which the layout puts at their loaded height).
  */
 function floorPoints(L) {
+  if (!S.game.floor) return [];
   const baseY = z => S.game.baseY.rear + (S.game.baseY.front - S.game.baseY.rear) * (z - L.zr) / (L.zf - L.zr);
   const out = [];
   for (const b of S.data.body.boxes) {
-    const y = b.centre[1] - b.half[1];
     for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
       const x = b.centre[0] + sx * b.half[0], z = b.centre[2] + sz * b.half[2];
+      const y = b.centre[1] - b.half[1] + S.game.floor.slope * (z - b.centre[2]);
       out.push({ x, z, h0: L.bodyY(z) - baseY(z) + y });
     }
   }
@@ -471,14 +507,16 @@ function simFrame(ts) {
     const M = S.measures[w], ax = S.axles[w];
     const states = {}, heights = {}, angles = {};
     for (const c of snap.filter(x => x.w === w)) {
-      const st = SIM.corners[w][c.side].solve(M.m.travel + c.fromRest, SIM.corners[w].rod);
+      // on a live axle the other wheel's travel moves this one too
+      const other = snap.find(x => x.w === w && x.side !== c.side);
+      const st = SIM.corners[w][c.side].solve(M.m.travel + c.fromRest, SIM.corners[w].rod, M.m.travel + other.fromRest);
       states[c.side] = st;
       // body over the ground at the wheel: the exact static height (as in the table), moved by
       // what the simulation did since its own rest (its 1 mm tables rest a fraction away from it)
       heights[c.side] = M.loadedRadius - M.m.travel + c.wheelFromRest - c.fromRest;
       angles[c.side] = {
         toeOut: -deg(st.toeIn - ax.design.toeIn),
-        camber: (S.current.values[`Wheels.${cap(w)}.Camber`] ?? 0) + deg(st.camber - ax.design.camber),
+        camber: (S.current.values[`Wheels.${cap(w)}.Camber`] ?? ax.hub.StaticCamber ?? 0) + deg(st.camber - ax.design.camber),
       };
     }
     axles[w] = { axle: ax, m: M.m, tyre: M.tyre, disc: M.disc, loadedRadius: M.loadedRadius, states, heights, angles };
@@ -740,8 +778,8 @@ function renderList() {
   };
   const defaults = S.data.setups.map(s => item({ kind: 'default', key: s.name }, s.name, `Game default · ACR ${S.data.gameVersion}`));
   const mine = S.mine.map(s => {
-    const v = settle(S.data.params, { ...(S.data.setups.find(d => d.surface === s.surface) ?? S.data.setups[0]).values, ...valuesFromSave(S.data.params, s.raw) });
-    const bad = problems(S.data.params, v).length;
+    const v = settle(paramsFor(s.surface), { ...(S.data.setups.find(d => d.surface === s.surface) ?? S.data.setups[0]).values, ...valuesFromSave(S.data.params, s.raw) });
+    const bad = problems(paramsFor(s.surface), v).length;
     const old = !s.version.startsWith(S.data.gameVersion + '.');
     return item({ kind: 'save', key: s.time.getTime() + s.name }, s.name,
       `${stageName(s.track)}${s.surface ? ' · ' + s.surface : ''} · ${s.time.toLocaleDateString()}`,
@@ -759,7 +797,7 @@ function renderList() {
 
 const TIPS = {
   bump: [
-    'A rubber block on the damper. When the suspension compresses far enough it hits the rubber, which pushes back harder the more it is squashed, so the suspension never hits metal.',
+    'A rubber block the suspension meets when it compresses far enough. It pushes back harder the more it is squashed, so the suspension never hits metal.',
     [h('b', {}, '… mm of wheel travel free:'), ' how far the wheel can still go up from ride height before it touches the rubber.'],
     [h('b', {}, 'Touching, carries …% of the weight:'), ' the car already sits on the rubber at rest. Over bumps that corner is much stiffer than its spring alone.'],
   ],
@@ -768,7 +806,10 @@ const TIPS = {
     [h('b', {}, '… mm of wheel travel free:'), ' how far the wheel can still drop from ride height before it reaches the droop stop.'],
     [h('b', {}, 'Topped out, pulls down … N:'), ' the spring pushes up harder than the car weighs, so the suspension sits fully extended and the stop holds the body down with that force. That wheel cannot drop any further into a dip.'],
   ],
-  rideHeight: ['The height above the ground of the point the game itself measures ride height at: one at each axle, set per car in the game files. On the Stratos it sits close to the floor, 219 mm below the front wheel centres and 183 mm below the rear ones. The tyres\' squash under the car\'s weight is included.'],
+  rideHeight: {
+    pickup: ['The height above the ground of the point the game itself measures ride height at: one at each axle, set per car in the game files. It is not the lowest point of the car. The tyres\' squash under the car\'s weight is included.'],
+    none: ['The game files give this car nothing to measure a ride height from. This is how far the body sits above (+) or below (−) where it sits on the Tarmac default setup, at each axle.'],
+  },
   wheelRate: ['How stiff the suspension is at the wheel. Think about it as an effective spring rate after taking into account the levers.'],
   motionRatio: ['How far the spring moves for each millimetre of wheel movement. 0.58 means 5.8 mm of spring for 10 mm of wheel. Wheel rate = spring rate × motion ratio².'],
   frequency: ['How many times per second the car would bounce on that axle\'s springs, without the dampers. Higher means a firmer, busier ride; lower means softer, with more body movement.'],
@@ -819,7 +860,7 @@ function renderWarnings() {
   if (!box || !S.current) return;
   const label = new Map(S.data.params.map(p => [p.id, p.label]));
   const stops = stopWarnings();
-  const values = problems(S.data.params, S.current.values).map(x => `${label.get(x.id) ?? x.id}: not a legal value`);
+  const values = problems(P(), S.current.values).map(x => `${label.get(x.id) ?? x.id}: not a legal value`);
   const lines = [...stops, ...values];
   box.hidden = !lines.length;
   box.replaceChildren(...lines.map(t => h('p', {}, t)), ...(stops.length ? [h('p', { class: 'approx' }, APPROX)] : []));
@@ -832,8 +873,8 @@ function measureRows() {
   // rake at one reference on the body, the floor (the collision boxes' flat bottom), at each axle:
   // the game's ride-height points sit at different heights on the body, so their difference is not
   // the body's pitch
-  const floorAt = w => M[w].m.rideHeight + (S.data.body.floorY - S.data.body.pickup[w][1]);
-  const rake = floorAt('rear') - floorAt('front');
+  const bodyAt = w => M[w].loadedRadius - M[w].m.travel - S.game.baseY[w];
+  const rake = bodyAt('rear') - bodyAt('front') - S.game.floorSlope * S.game.wheelbase;
   const pitchDeg = Math.atan2(rake, S.game.wheelbase) * 180 / Math.PI;
   const toe = w => {
     const t = M[w].m.toeOut;
@@ -859,22 +900,29 @@ function measureRows() {
     }
     return freeText(w, b.freeAtWheel);
   };
+  const stopNote = which => {
+    const kinds = new Set(['front', 'rear'].map(w => M[w].m[which]).filter(Boolean)
+      .map(b => (b.retainer ? 'a strap' : b.mount === 'damper' ? 'rubber on the damper' : b.mount === 'spring' ? 'rubber on the spring' : 'a rubber block')));
+    return kinds.size === 1 ? [...kinds][0] : null;
+  };
+  const rideCell = w => (M[w].m.rideHeight === null ? `${signed(M[w].m.rideChange * 1000)} mm` : mm(M[w].m.rideHeight));
   const rows = [
     both('Weight on the axle', w => {
       const axle = 2 * S.axles[w].cornerMass, all = 2 * (S.axles.front.cornerMass + S.axles.rear.cornerMass);
       return `${Math.round(axle)} kg (${Math.round(100 * axle / all)} %)`;
     }, `${Math.round(2 * (S.axles.front.cornerMass + S.axles.rear.cornerMass))} kg in all with fuel and crew`),
-    both('Ride height', w => mm(M[w].m.rideHeight), null, TIPS.rideHeight),
+    both('Ride height', rideCell, S.game.rideKind === 'none' ? 'against the Tarmac default' : null,
+      TIPS.rideHeight[S.game.rideKind]),
     h('tr', {}, h('th', {}, 'Rake', h('span', { class: 'mnote' }, 'floor height, rear minus front')), h('td', { colspan: 2 },
       `${signed(rake * 1000)} mm`, h('span', { class: 'dim' },
         Math.round(rake * 1000) ? ` (${rake > 0 ? 'rear' : 'front'} higher, ${Math.abs(pitchDeg).toFixed(2)}°)` : ' (level)'))),
-    both('Bump stop', stopCell, 'rubber on the damper', TIPS.bump),
+    both('Bump stop', stopCell, stopNote('bump'), TIPS.bump),
     both('Droop stop', w => {
       const d = M[w].m.droop;
       if (!d) return '—';
       if (d.compression > 0) return h('span', { class: 'bad' }, `topped out: pulls down ${Math.round(d.force)} N`);
       return freeText(w, d.freeAtWheel);
-    }, 'rubber on the damper', TIPS.droop),
+    }, stopNote('droop'), TIPS.droop),
     both('Wheel rate', w => touching(w)
       ? h('span', {}, `${kn(M[w].m.wheelRate)} with the bump stop`, h('span', { class: 'dim' }, ` spring alone ${kn(M[w].m.springRate)}`))
       : kn(M[w].m.springRate), 'spring × motion ratio²', TIPS.wheelRate),
@@ -933,9 +981,10 @@ function hintFor(p) {
   if (!w) return '';
   const m = M[w].m;
   switch (p.suffix) {
-    case 'AdjusterRing': return m.bump?.compression > 0
-      ? h('span', {}, `${mm(m.rideHeight)} ride height, `, h('span', { class: 'onstop' }, 'on the bump stop'))
-      : `${mm(m.rideHeight)} ride height`;
+    case 'AdjusterRing': {
+      const height = m.rideHeight === null ? `${signed(m.rideChange * 1000)} mm against the Tarmac default` : `${mm(m.rideHeight)} ride height`;
+      return m.bump?.compression > 0 ? h('span', {}, `${height}, `, h('span', { class: 'onstop' }, 'on the bump stop')) : height;
+    }
     case 'SpringStiffness': return `${(m.springRate / 1000).toFixed(1)} kN/m at the wheel · ${(Math.sqrt(m.springRate / S.axles[w].sprungMass) / (2 * Math.PI)).toFixed(2)} Hz`;
     case 'Camber': return Math.abs(m.camber - S.current.values[p.id]) > 0.005 ? `${m.camber.toFixed(2)}° at ride height` : '';
     case 'Toe': {
@@ -1057,7 +1106,7 @@ let liveFrame = 0;
 /** Set a value while it is being dragged: this row now, the measurements and 3D once per frame. */
 function setLive(p, v) {
   if (v === S.current.values[p.id]) return;
-  S.current.values = settle(S.data.params, { ...S.current.values, [p.id]: v });
+  S.current.values = settle(P(), { ...S.current.values, [p.id]: v });
   S.saved = '';
   const input = document.getElementById(`in-${p.id}`);
   if (!input) return;
@@ -1082,12 +1131,12 @@ function setLive(p, v) {
 function renderEditor() {
   const el = $('#editor');
   if (!S.current) return;
-  const diff = changed(S.data.params, S.current.values, S.current.base);
-  const bad = new Map(problems(S.data.params, S.current.values).map(x => [x.id, x.error]));
+  const diff = changed(P(), S.current.values, S.current.base);
+  const bad = new Map(problems(P(), S.current.values).map(x => [x.id, x.error]));
   const focused = document.activeElement?.id;
   const sections = [];
   let cur = null;
-  for (const p of S.data.params) {
+  for (const p of P()) {
     if (!cur || cur.name !== p.section) { cur = { name: p.section, rows: [] }; sections.push(cur); }
     const unit = p.unit && isNumeric(p) ? p.unit : '';
     const range = isNumeric(p) ? `${check(p, p.min).value.toFixed(decimals(p.step))} to ${p.max.toFixed(decimals(p.step))}${unit ? ' ' + unit : ''}${p.step ? `, steps of ${p.step}` : ''}` : '';

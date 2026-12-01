@@ -1,4 +1,4 @@
-# Setups tab — what the game files hold (Lancia Stratos HF, ACR 0.7)
+# Setups tab — what the game files hold (ACR 0.7; the Lancia Stratos first, then every car)
 
 Analysis notes for the Setups tab. Scripts here are scratch tools, run on a machine with the game
 installed; nothing here ships in the site.
@@ -192,6 +192,127 @@ The skill (acr-setup-engineer) now teaches these mechanics: the rules in
 - At the design height the front has 25.9 mm of wheel travel before its bump stop and reaches it
   with 589 N more load per wheel than at rest (rear: 55.8 mm, 2529 N). On the stop the front
   corner goes from 23 to 154 kN/m within 5 mm.
+
+## Every car's Setups tab (2026-12-01): what the other 19 cars needed
+
+Read from acr.exe (ACR 0.7) and from every car's assets. The page's model (`js/setups/`) follows
+all of it; `test/setupsAllCars.test.js` holds it in place.
+
+### Joints and bodies
+
+- `ECustomSuspensionJointType`: 0 Disabled, 1 Distance, 2 Hinge, 3 Fixed, 4 Slider, 5 Ball (the
+  enum's names are in the exe). Type 3 is new against the Stratos: the hub fixed to a live axle.
+- A body flagged `IsAxle` (Alfa GTA rear, Fulvia rear) is one axle for both wheels: its
+  `Position` is the middle of the car (half its `Size`, the rear track). Its joints marked
+  `IsSymmetrical` exist on both sides; the unmarked ones (the Fulvia's Panhard rod and top link,
+  the Alfa's two upper rods to one point) exist once. Both sides mirrored would leave the axle no
+  freedom at all, so they cannot be.
+- Each car's physics asset names its suspension assets (`Suspensions.CustomFront/CustomRear`).
+  Three cars use another car's: Delta S4 Evo2 -> Delta S4, Peugeot 206 WRC -> Xsara WRC, VW Polo
+  R5 -> Subaru Impreza. The Alfa's, the Fabia's and the Fiat 124's have a suffix (`_Road`,
+  `_Tarmac`, `_Abarth`); there is one per axle, none per surface.
+- Pitman steering data (Alfa, Fiat 124, Fulvia fronts) only moves the steering rod's inner end
+  with the steering: nothing for a car standing straight.
+
+### Bump stops (set up at `0x144ee2673`, worked at `0x144ee67f0`)
+
+- The config's stop is eight floats: gap, then the rubber's length, base area, area reduction,
+  C1, C2, damping in bump and in rebound.
+- Set-up, per stop, from the design position:
+  - `OnSpring` (1) / `OnDamper` (2): the two ends of that line. The car-side anchor is moved along
+    the line so that the distance to the wheel-side point is gap + length + rod length (bump), or
+    to that far beyond the wheel-side point (droop). A droop stop `OnSpring` asserts: not allowed.
+  - `Custom` (0): `BpUp/BpDnCarAttachment` on `...CarAttachmentBody` (the car when empty) and
+    `...HubAttachment` on `...HubAttachmentBody` (the hub when empty), as they are. The gap is not
+    used, except by a droop stop with `BpDnRetainer`: its working distance is the gap.
+  - working distance = the rubber's length otherwise (asserted).
+- Each step: d = wheel-side point - car-side anchor. Not a retainer: distance = d along the
+  direction the stop had at set-up, turned with its car-side body; compression = working distance
+  - distance. A retainer: distance = |d|, compression = distance - working distance (a strap).
+- Force, for compression x > 0: x' = min(x, 0.7 L), s = min(L / (L - x'), 3.333),
+  F = 2 (C1 + C2 s) (s - s^-2) BaseArea (1 - AreaReduction / s) x 1e6, plus the stop's damping
+  on the closing speed, never below zero. Past 85 % of L (a strap: 85 % of L past taut) a rigid
+  contact joint is added. This replaces the page's earlier slice-by-slice Mooney-Rivlin guess:
+  on the Stratos front the corner now goes from 23 to 123 kN/m 5 mm into the stop (154 before).
+- Which cars: custom stops on the Alfa GTA (all four, rear droop a strap), the Alpine A110 (front
+  both, rear droop a strap), the Fiat 124 (front bump), the Fulvia (front bump, rear both, the
+  droop a strap), the Mini (front both, rear bump). Every other stop is `OnDamper`.
+
+### Spring (`CustomSuspension::step`, `0x144ee59a4`)
+
+x = (rest length - length) + rod length + adjuster ring; F = (K + 0.5 ProgressiveK x) x for
+x > 0, and K x otherwise (applied only when positive); past `PackerRange` (when not 0) another
+500000 N/m. Only the Mini has a `ProgressiveK` (15e6 on 550000: its rubber cones).
+
+### Class defaults
+
+A value equal to its class default is not stored in an asset. Read out of the constructors:
+
+- `UBumpstop` (`0x144f853e0`): Length 0.05, BaseArea 0.0005, AreaReduction 0.25, C1 0.45,
+  C2 0.15, DampingBump 0, DampingRebound 500. Stops 03, 11 and 16 store no length, 15 no base
+  area, 04 and 16 no area reduction: half the cars use one of them.
+- Tyre data (`0x144f90a00`): Width 0.15, VerticalStiffnessDeflated 50000, DamperRate0 400. No
+  tyre stores a damping; seven cars' tyres store no deflated stiffness. (The page guessed 450 and
+  40000 before.)
+- Suspension data (`0x144f907a0`): wheelbase 3.0, tracks 1.6, per hub HelperK 5000 and both
+  damper knee speeds 0.2 (the Alfa's front stores none; its setups confirm 0.2). Everything else
+  0, static camber included.
+- Brake data (in the car data's constructor, `0x144f910c0`): PropValvePressure 2.75, its maximum
+  5.0, its step 0.5, its minimum 0. The Peugeot 208's valve stores no step: 0.5.
+- Fuel data (same): density 0.74, MaxFuel 100, no fuel. `Fuel` is what the car starts with (46 l
+  on the Stratos, as read in the running game). Xsara, i20, Delta Integrale and Fabia store none.
+
+### The car's weight (`Car::updateBodyMassImpl`, `0x144eb90c0`)
+
+- The body is two masses that add up to the config's mass, plus the fuel (litres x density) at
+  the tank; `totalMassCache` is their sum. On the Stratos that reads 1036.9 kg: 822.1 of data
+  mass, 34.0 of fuel, so 180.8 kg are added to the data mass before this point (the crew; where
+  is not traced). Two more masses are added to the body when set and are not in the total.
+- What the springs hold at the design position with each car's own hub data, less (data mass
+  + fuel - hubs): 196 to 310 kg on 17 cars (Stratos 230.7 by measurement), 154 on the Alfa GTA,
+  54 on the Mini, -33 on the Fulvia. So the newer cars' data is set for the car with its crew
+  aboard, and the Fulvia's and the Mini's for about the dry car.
+- The page gives every car data mass + fuel + 230.7 kg, less the hubs, split by `CgLocation`
+  (the Stratos's own springs split 41.4 % front against its 41.2 %). That leaves the Stratos
+  where it was measured and puts the Fulvia 38 mm (front) and 26 mm (rear) below its design
+  position on its Tarmac default, the Mini 28 mm (front), their front ends on the bump rubber.
+  **Not checked in the running game on any car but the Stratos.**
+- The Alpine A110 and the Fiat 131, whose hub data is their Gravel default: their Tarmac
+  defaults rest 15 to 17 mm and 50 to 58 mm lower.
+
+### Blueprints
+
+- The class defaults' layout is the same on all 20: three 4-byte values, the car class's five
+  object pointers, `graphic_offset`, on eight cars `graphic_pitch_rotation`, then `p_car_data`.
+- `graphic_pitch_rotation` (A110 -0.15, Audi 0.1, Fiat 124 -0.35, both Delta S4s 1.0, Fulvia
+  -0.25, 206 and Polo 0.05 degrees): a component at p is rotated about the Blueprint's X axis
+  (`FRotator::MakeFromEuler((pitch, 0, 0))`, i.e. a roll in Unreal's terms, a pitch for a car
+  that faces Y) and then moved by `graphic_offset` (`0x144fb9730`).
+- `RidePickupPointF/R` exist on ten cars. The class names them by default
+  (`ride_pickup_f/r_reference`, set in the constructor); a Blueprint without them gives the
+  physics a zero vector (`0x144fbdeaf`), so the game measures those cars at the body's origin.
+  Where they exist they sit at stock heights over the Blueprint's root: 86/122 mm (Stratos, Alfa,
+  A110, 208), 100/135 (Xsara, 206), 200/200 (131, 306, Fabia, Polo).
+- The root is the ground under the car at the design position, within 30 mm, on 18 cars; 62 mm
+  below it on the 208 and 90 mm on the Fabia.
+- The collision boxes are not a floor to measure from: the Impreza's central box reaches 0.47 m
+  below the root, the Fabia's bottoms sit 20 mm over the ground. The game evidently does not
+  rest the car on them. The page uses them for the floor only where they clear the ground by
+  40 mm at the design position (18 cars), and never for ride height.
+
+### Setup data
+
+- A surface can narrow or move a range (`surface_variants`): Spring Stiffness on gravel, on the
+  i20, 206, 306, Fabia, Impreza and Polo.
+- A default setup holds only what it changes. Brake discs, calipers and pads then come from the
+  wheel fitted for the surface (`DT_Wheels`), the master cylinder set from the car's
+  `DefaultMasterCylindersSet`, Proportioning Preload from `BrakesData.PropValvePressure` (range
+  `PropValvePressureMin/Max`, step `CockpitPropValvePressureAdjustStep`).
+- Master cylinders: a bore per axle from `DT_MasterCylindersLists`, or one set for both from
+  `DT_MasterCylindersSetsLists` (`<wheels row>_Sets`), named in `DT_MasterCylindersSets`.
+- The game writes every setting that has a range, the page's and four it does not edit (ABS, TCS,
+  lights, FFB). Xsara, 206 and 208 also have an engine and a throttle map: written from the
+  default setup when the save holds no setup of that car to copy them from.
 
 ## Open: tyre pressure
 

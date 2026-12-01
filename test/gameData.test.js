@@ -15,7 +15,7 @@ test('the browser reader decodes the Stratos exactly as the Python tools do', { 
   const schemas = json('js/game/schemas.json');
   const data = json('setups-data/lancia-stratos.json');
   const source = { names: async () => readdirSync(PAKS), file: async n => openAsBlob(join(PAKS, n)) };
-  const car = await loadCar(new Paks(source, decompress), schemas, { ...data.assets, wheelsSet: data.wheelsSet });
+  const car = await loadCar(new Paks(source, decompress), schemas, { asset: data.asset, wheelsSet: data.wheelsSet });
 
   const py = json('research/game-files/stratos/car.json');
   assert.equal(car.name, 'Lancia Stratos HF');
@@ -25,7 +25,7 @@ test('the browser reader decodes the Stratos exactly as the Python tools do', { 
   // the decode, less the bump stops the reader resolves on top of it
   const plain = susp => {
     const c = structuredClone(susp);
-    delete c.BpUpDef.stop; delete c.BpDnDef.stop;
+    delete c.BpUpDef.stop; delete c.BpDnDef.stop; delete c.asset;
     return c;
   };
   assert.deepEqual(plain(car.suspension.front), json('research/game-files/stratos/suspension_front.json'));

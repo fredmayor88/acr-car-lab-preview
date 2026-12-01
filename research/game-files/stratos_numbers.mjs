@@ -30,7 +30,7 @@ const loadedRadius = (compound, w, psi) => {
 for (const w of ['front', 'rear']) {
   const ax = axles[w], A = cap(w), F = ax.k0 * ax.ring0, mr = ax.motionRatio(0, 0), st = ax.stopTravels();
   console.log(`\n== ${w}: spring force at rest ${f(F)} N, load at the wheel ${f(ax.load)} N, motion ratio ${f(mr, 3)}, 1 mm of ring = ${f(1 / mr, 2)} mm at the wheel`);
-  console.log(`   stops, wheel travel from the design height: bump at ${f(st.bump * 1000)} mm (flat at ${f(st.bumpEnd * 1000)}), droop at ${f(-st.droop * 1000)} mm, ${f((st.bump - st.droop) * 1000)} mm between them`);
+  console.log(`   stops, wheel travel from the design height: bump at ${f(st.bump * 1000)} mm (rigid at ${f(st.bumpEnd * 1000)}), droop at ${f(-st.droop * 1000)} mm, ${f((st.bump - st.droop) * 1000)} mm between them`);
   const p = data.params.find(q => q.id === `Suspensions.${A}.SpringStiffness`);
   console.log('   spring | ring for the design height | ride height there (mm) | wheel rate (kN/m) | ride frequency (Hz)');
   for (let k = p.min; k <= p.max + 1; k += p.step) {

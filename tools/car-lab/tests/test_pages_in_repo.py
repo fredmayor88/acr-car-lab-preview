@@ -53,7 +53,8 @@ class PagesInRepo(unittest.TestCase):
         for slug in self.slugs:
             for parts in ((slug, 'index.html'), (slug, E.CAR_PAGE_DIR, 'index.html'),
                           (slug, E.DRIVETRAIN_PAGE_DIR, 'index.html'),
-                          (slug, E.CHANGELOG_PAGE_DIR, 'index.html')):
+                          (slug, E.CHANGELOG_PAGE_DIR, 'index.html'),
+                          (slug, E.SETUPS_PAGE_DIR, 'index.html')):
                 with self.subTest(page='/'.join(parts)):
                     self.same(*parts)
 
@@ -67,7 +68,17 @@ class SetupsTabs(unittest.TestCase):
 
     def test_the_setups_data_decides(self):
         self.assertTrue(E.has_setups(ROOT, 'lancia-stratos'))
-        self.assertFalse(E.has_setups(ROOT, 'mini-cooper-s-1964'))
+        self.assertTrue(E.has_setups(ROOT, 'mini-cooper-s-1964'))
+        self.assertFalse(E.has_setups(ROOT, 'a-car-with-no-setups-data'))
+
+    def test_the_setups_page_names_its_car_and_marks_its_tab(self):
+        page = E.render_setups_page('mini-cooper-s-1964', 'Mini Cooper S 1964')
+        self.assertIn('<title>Mini Cooper S 1964 setups — Assetto Corsa Rally</title>', page)
+        self.assertIn('<h1>Mini Cooper S 1964</h1>', page)
+        self.assertIn('<div id="setups" data-car="mini-cooper-s-1964">', page)
+        self.assertIn('<a href="./" aria-current="page">Setups</a>', page)
+        self.assertIn('<a href="../gears/">Gearing</a>', page)
+        self.assertIn('<site-footer></site-footer>', page)
 
 
 if __name__ == '__main__':

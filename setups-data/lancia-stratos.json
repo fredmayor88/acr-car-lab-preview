@@ -2,11 +2,7 @@
  "slug": "lancia-stratos",
  "saveId": "LanciaStratosHF",
  "gameVersion": "0.7",
- "assets": {
-  "car": "Data/Vehicles/LanciaStratosHF/DA_LanciaStratosHF",
-  "suspensionFront": "Data/Vehicles/LanciaStratosHF/DA_LanciaStratosHF_Suspension_Front",
-  "suspensionRear": "Data/Vehicles/LanciaStratosHF/DA_LanciaStratosHF_Suspension_Rear"
- },
+ "asset": "DA_LanciaStratosHF",
  "wheelsSet": "LanciaStratosHF",
  "compounds": [
   {
@@ -52,7 +48,8 @@
  ],
  "defaultCompound": {
   "Tarmac": "TarmacSoft",
-  "Gravel": "GravelSoft"
+  "Gravel": "GravelSoft",
+  "Snow": "FullSnow"
  },
  "body": {
   "pickup": {
@@ -68,6 +65,7 @@
    ]
   },
   "floorY": -0.37342,
+  "floorSlope": -0.0,
   "boxes": [
    {
     "name": "CentralBox",
@@ -128,7 +126,8 @@
    0.0,
    19.3,
    -48.85
-  ]
+  ],
+  "graphicPitchDeg": 0.0
  },
  "params": [
   {

@@ -409,7 +409,7 @@ DRIVETRAIN_SECTION = """  <section class="dtlist">
 """
 
 
-# A car with a Setups page (<slug>/setups/, hand-written, with setups-data/<slug>.json) gets
+# A car with a Setups page (<slug>/setups/, with setups-data/<slug>.json) gets
 # tabs under its gears page's header: Gearing (this page) and Setups. The setups page carries
 # the same tabs with Setups current.
 SETUPS_DIR = 'setups-data'
@@ -418,6 +418,61 @@ CAR_TABS = """    <nav class="tabs" aria-label="Pages of this car">
       <a href="../setups/">Setups</a>
     </nav>
 """
+
+
+# <slug>/setups/: the Setups tab's page. Everything on it is drawn by js/setups/page.js from
+# setups-data/<slug>.json and <slug>.game.json; the shell carries the title, the header and the
+# same tabs with Setups current.
+SETUPS_PAGE_DIR = 'setups'
+SETUPS_PAGE = """<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+{theme_head}
+<title>{name} setups — Assetto Corsa Rally</title>
+<meta name="description" content="Setups for the {name} in Assetto Corsa Rally: the running gear in 3D, ride height, toe in degrees, wheel rates, and every setup value checked against the game.">
+<link rel="canonical" href="./">
+<link rel="stylesheet" href="{root}app.css">
+<link rel="icon" href="{root}favicon.svg" type="image/svg+xml">
+<link rel="icon" href="{root}favicon-32.png" sizes="32x32" type="image/png">
+<link rel="apple-touch-icon" href="{root}apple-touch-icon.png">
+{analytics}
+</head>
+<body>
+<div class="wrap wide">
+  <header>
+    <div class="brandrow">
+      {brand_link}
+      {sep}
+      {all_cars}
+      {theme_button}
+    </div>
+    <h1>{name}</h1>
+    <div class="subs">
+      <p class="sub">Setups for Assetto Corsa Rally</p>
+      <p class="sub">This is an approximation of the game's physics, not the game itself.</p>
+    </div>
+    <nav class="tabs" aria-label="Pages of this car">
+      <a href="../gears/">Gearing</a>
+      <a href="./" aria-current="page">Setups</a>
+    </nav>
+  </header>
+  <div id="setups" data-car="{slug}"><p class="loading">Loading…</p></div>
+  <div class="foot">
+    <site-footer></site-footer>
+  </div>
+</div>
+<script type="module" src="{root}js/setups/page.js"></script>
+</body></html>
+"""
+
+
+def render_setups_page(slug, name):
+    """The generated shell of one car's Setups page."""
+    return SETUPS_PAGE.format(slug=_html.escape(slug), name=_html.escape(name), root=CAR_ROOT,
+                              analytics=ANALYTICS, theme_head=THEME_HEAD, theme_button=THEME_BUTTON,
+                              brand_link=BRAND_LINK.format(root=CAR_ROOT), sep=CRUMB_SEP,
+                              all_cars=ALL_CARS_CRUMB.format(root=CAR_ROOT))
 
 
 def has_setups(out, slug):
@@ -449,10 +504,13 @@ def render_redirect_page(slug, name):
 
 
 def write_car_pages(out, slug, name):
-    """The car page under <slug>/gears/ and the forward at <slug>/. Returns both paths."""
+    """The car page under <slug>/gears/, the forward at <slug>/ and, for a car with setups data,
+    its Setups page under <slug>/setups/. Returns their paths."""
     pages = [((slug, CAR_PAGE_DIR, 'index.html'),
               render_car_page(slug, name, setups=has_setups(out, slug))),
              ((slug, 'index.html'), render_redirect_page(slug, name))]
+    if has_setups(out, slug):
+        pages.append(((slug, SETUPS_PAGE_DIR, 'index.html'), render_setups_page(slug, name)))
     for parts, html in pages:
         path = os.path.join(out, *parts)
         os.makedirs(os.path.dirname(path), exist_ok=True)

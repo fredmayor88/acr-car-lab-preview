@@ -497,29 +497,50 @@ export function buildScene(scene, k = 1) {
       const at = (body, p) => W(Corner.at(st, body, p));
       const susp = ax.axle.susp;
       // links
+      const live = ax.axle.corner.axle; // a live axle: { name, width }
       for (const j of susp.Joints) {
+        // a link of a live axle that is not mirrored (a Panhard rod, a single top link) exists once
+        if (live && !j.IsSymmetrical && side !== 1) continue;
+        if (j.Type === 3) continue; // the hub fixed to its axle: nothing to draw
         const a = at(j.Body_1 || 'car', j.Attachment_Inside);
         const b = at(j.Body_2 || 'hub', j.Attachment_Outside);
         if (j.Type === 1) segs.push({ a, b, kind: 'link', width: j.IsSteeringRod ? 1.4 : 1.8 });
         if (j.Type === 2) {
-          const out = at(j.Body_2, j.Attachment_Outside);
-          const inn = at(j.Body_2, j.Attachment_Inside);
+          const moving = j.Body_2 || 'hub';
+          const out = at(moving, j.Attachment_Outside);
+          const inn = at(moving, j.Attachment_Inside);
           segs.push({ a: inn, b: out, kind: 'chassis', width: 1 });
+          // the arm: from its hinge to its ball joint, or to the wheel centre when the hub itself is hinged
           const ball = susp.Joints.find(x => x.Body_1 === j.Body_2 && x.Type === 5);
-          if (ball) {
-            const p = at(j.Body_2, ball.Attachment_Inside);
-            segs.push({ a: inn, b: p, kind: 'link', width: 1.8 }, { a: out, b: p, kind: 'link', width: 1.8 });
-          }
+          const tip = moving === 'hub' ? at('hub', [0, 0, 0]) : ball ? at(moving, ball.Attachment_Inside) : null;
+          if (tip) segs.push({ a: inn, b: tip, kind: 'link', width: 1.8 }, { a: out, b: tip, kind: 'link', width: 1.8 });
         }
         if (j.Type === 4) segs.push({ a: at(j.Body_1, j.Attachment_Inside), b: at('hub', j.Attachment_Outside), kind: 'link', width: 2.2 });
         if (j.Body_1 === '' || j.Body_1 === undefined) carPoints[which].push(W(j.Attachment_Inside));
       }
-      // the rubber stops on the damper: bump (above the damper body) and droop (inside it)
+      // the beam of a live axle, from this wheel to the middle of the car
+      if (live) segs.push({ a: at(live.name, [0, 0, 0]), b: at(live.name, [live.width / 2, 0, 0]), kind: 'link', width: 3 });
+      // the rubber stops. On the spring's or the damper's line: bump (above the damper body) and
+      // droop (inside it). With mounting points of their own: a block between the two, or a strap.
       const { up: bumpDef, down: droopDef } = ax.axle.stops ?? {};
       const ends = st => [at(st.line.carBody, st.line.carPoint), at(st.line.hubBody, st.line.hubPoint)];
-      let top = null;
-      if (bumpDef) { const r = bumpStop(...ends(bumpDef), bumpDef); segs.push(...r.segs); top = { line: bumpDef.line, capAt: r.capAt }; }
-      if (droopDef) segs.push(...droopStop(...ends(droopDef), droopDef, top && top.line === droopDef.line ? top.capAt : null));
+      let top = null, damperDrawn = false;
+      for (const def of [bumpDef, droopDef]) {
+        if (!def) continue;
+        if (def.mount === 'own') {
+          segs.push(...ownStop(at(def.b1, def.p1), at(def.b2, def.p2), def, ax.axle.compressionOf(def, st)));
+        } else if (def === bumpDef) {
+          const r = bumpStop(...ends(def), def); segs.push(...r.segs); top = { line: def.line, capAt: r.capAt };
+          damperDrawn ||= def.mount === 'damper';
+        } else {
+          segs.push(...droopStop(...ends(def), def, top && top.line === def.line ? top.capAt : null));
+          damperDrawn ||= def.mount === 'damper';
+        }
+      }
+      // the damper, where no stop on it drew its body
+      if (!damperDrawn) {
+        segs.push({ a: at(ax.axle.damper.carBody, ax.axle.damper.carPoint), b: at(ax.axle.damper.hubBody, ax.axle.damper.hubPoint), kind: 'chassis', width: 2.4 });
+      }
       // spring: a helix between its two points
       const s1 = at(ax.axle.spring.carBody, ax.axle.spring.carPoint);
       const s2 = at(ax.axle.spring.hubBody, ax.axle.spring.hubPoint);
@@ -527,7 +548,7 @@ export function buildScene(scene, k = 1) {
       // the upright: hub attachment points to the wheel centre
       const centre = at('hub', [0, 0, 0]);
       for (const j of susp.Joints) {
-        if ((j.Body_2 || 'hub') === 'hub' && j.Type !== 2) segs.push({ a: centre, b: at('hub', j.Attachment_Outside), kind: 'chassis', width: 1.2 });
+        if ((j.Body_2 || 'hub') === 'hub' && j.Type !== 2 && j.Type !== 3) segs.push({ a: centre, b: at('hub', j.Attachment_Outside), kind: 'chassis', width: 1.2 });
       }
       // wheel frame: spin axis and the wheel plane, from toe and camber (exaggerated by k)
       const ang = ax.angles?.[side] ?? { toeOut: ax.m.toeOut, camber: ax.m.camber };
@@ -566,10 +587,12 @@ export function buildScene(scene, k = 1) {
       }
       // ride-height marker, outboard of the tyre: ground to the body's reference height, and a
       // short tick in towards the body at the top
-      const xo = side * (half + ax.tyre.width / 2 + RH_OUT);
-      const yRef = yc + car.rideRef[which];
-      segs.push({ a: [xo, 0, z0], b: [xo, yRef, z0], kind: 'mark', width: 1.2, dash: [3, 3] },
-        { a: [xo, yRef, z0], b: [xo - side * 0.06, yRef, z0], kind: 'mark', width: 1.2 });
+      if (car.rideRef) {
+        const xo = side * (half + ax.tyre.width / 2 + RH_OUT);
+        const yRef = yc + car.rideRef[which];
+        segs.push({ a: [xo, 0, z0], b: [xo, yRef, z0], kind: 'mark', width: 1.2, dash: [3, 3] },
+          { a: [xo, yRef, z0], b: [xo - side * 0.06, yRef, z0], kind: 'mark', width: 1.2 });
+      }
     }
   }
   for (const which of ['front', 'rear']) {
@@ -584,7 +607,7 @@ export function buildScene(scene, k = 1) {
   // along the car: its floor, the flat bottom of the game's collision boxes (level when the body
   // is). Joining the suspension mounts front to rear instead would slope wherever the rear mounts
   // sit lower on the body than the front ones, and look like pitch.
-  const floorBoxes = (car.boxes || []).filter(bx => Math.abs((bx.centre[1] - bx.half[1]) - Math.min(...car.boxes.map(q => q.centre[1] - q.half[1]))) < 0.01);
+  const floorBoxes = !car.floor ? [] : (car.boxes || []).filter(bx => Math.abs((bx.centre[1] - bx.half[1]) - Math.min(...car.boxes.map(q => q.centre[1] - q.half[1]))) < 0.01);
   if (floorBoxes.length) {
     const P = bodyPoint(scene);
     const y = Math.min(...floorBoxes.map(bx => bx.centre[1] - bx.half[1]));
@@ -667,6 +690,26 @@ function droopStop(C, H, stop, capAt) {
   return segs;
 }
 
+/**
+ * A stop with mounting points of its own, from its car-side point C to its wheel-side point H.
+ * A rubber block: it sits on the car-side point, its tip towards the other, which carries the
+ * pad it closes on; squashed by `comp` once they meet. A strap (a droop stop that holds by
+ * pulling): a dashed line between the two, in the warning colour once it is taut.
+ */
+function ownStop(C, H, stop, comp) {
+  if (stop.retainer) return [{ a: C, b: H, kind: comp > 0 ? 'disc' : 'stop', width: 1.6, dash: comp > 0 ? null : [4, 3] }];
+  const d = [H[0] - C[0], H[1] - C[1], H[2] - C[2]];
+  const Ld = Math.hypot(...d) || 1e-6;
+  const n = d.map(x => x / Ld); // car side -> wheel side
+  const [u, v] = across(n);
+  const squash = Math.max(0, comp);
+  const rubber = Math.max(0.002, stop.Length - squash);
+  const at = dist => [0, 1, 2].map(k => C[k] + n[k] * dist);
+  const segs = frustum(C, at(Math.min(rubber, Ld)), u, v, stop, squash > 0);
+  segs.push(...polyline(circle(H, u, v, Math.sqrt(stop.BaseArea / Math.PI) * 1.3, 16), 'chassis', 1.4));
+  return segs;
+}
+
 /** A rubber stop: base and tip rings at their real areas, joined; warning colour when squashed. */
 function frustum(base, tip, u, v, stop, pressed) {
   const kind = pressed ? 'disc' : 'stop';
@@ -720,6 +763,7 @@ const RH_OUT = 0.1; // the ride-height marker's distance outboard of the tyre
 function labels(scene) {
   const L = layout(scene);
   const out = [];
+  if (!scene.car.rideRef) return out;
   for (const which of ['front', 'rear']) {
     const z0 = which === 'front' ? L.zf : L.zr;
     const half = scene.car.track[which] / 2;

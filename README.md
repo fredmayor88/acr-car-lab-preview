@@ -11,9 +11,11 @@ where each gear tops out, shift points, and speed against revs.
 Every gearing number, and every rev limit, is read from the game's own files. Only the rolling
 factor is fitted, not read — see below.
 
-## Setups tab (in development, Lancia Stratos only)
+## Setups tab (in development, every car)
 
-**`lancia-stratos/setups/`**, reached by the **Gearing · Setups** tabs under the car's name.
+**`<slug>/setups/`**, reached by the **Gearing · Setups** tabs under the car's name. All 20 cars
+have one. The Lancia Stratos is the car it was built on and the only one checked against the
+running game; what differs on the other cars is listed under "What differs from car to car".
 
 - **Left:** a collapsible list: the game's default setups, and the player's own from the save
   file, flagged when a value is no longer legal in this game version.
@@ -90,33 +92,73 @@ How the numbers are made:
   GPL-3.0), at build time: `tools/build_setups_game.mjs` runs it on the local install and writes
   `setups-data/<slug>.game.json`.
 - **Toe** is the steering rod's length change, as the game's code sets it: design length + the
-  Toe setting x -sign(where the rod meets the hub, ahead of or behind the wheel). On the Stratos a
-  positive value is toe-in at both axles (checked in game, ACR 0.7); the kinematics turn it into
-  degrees.
-- **Ride height** follows the game's code (`research/game-files/FINDINGS.md`) and the running
-  game: the car carries what its springs carry in the game, with 46 litres of fuel and the crew
-  aboard (it rests at the design position on its default setup, measured in the running game, so
-  each corner's load is what the default spring and ring push with there); the spring's free
+  Toe setting x -sign(where the rod meets the hub, ahead of or behind the wheel). That makes a
+  positive value toe-in wherever the rod sits (checked in game on the Stratos, ACR 0.7); the
+  kinematics turn it into degrees.
+- **Weight.** Each car carries its data mass, the fuel its data starts it with, and the crew:
+  230.7 kg, measured on the Stratos in the running game (its total, less its data mass and its
+  fuel, plus what its springs hold beyond that at rest) and taken to be the same on every car.
+  Less the four hubs, split front to rear by the car's centre of gravity, that is what the
+  springs hold (`sprungLoads` in `js/setups/derived.js`).
+- **Ride height** follows the game's code (`research/game-files/FINDINGS.md`): the spring's free
   length is its design length, the adjuster ring is the spring seat (it moves neither the damper
-  nor the stops), and ride height is the height of the game's own ride-height pickup point (from
-  the car's Blueprint, `body` in `setups-data/`) at each axle. The wheel centre sits at the
-  tyre's radius less its squash under the corner's weight (the tyre's vertical stiffness from the
-  game at the setup's pressure), so pressure moves the ride height a little too.
-- **Bump stops** are the game's: each suspension names a rubber stop (`DA_Bumpstop_NN`: length,
-  base area, taper, Mooney-Rivlin C1 and C2) and a gap, resolved through the package's imports.
-  The Stratos stops sit on the damper (`OnDamper`) and touch once it has shortened by the gap;
-  their force is the Mooney-Rivlin compression of the tapered block, slice by slice (the game's
-  constants and shape, the textbook law). The ride height is where spring and stops hold the
-  weight; the page shows how much a touching stop carries and the wheel rate with it.
+  nor the stops), and the car rests where springs and stops hold its weight. Ride height is the
+  height of the game's own ride-height pickup point (from the car's Blueprint, `body` in
+  `setups-data/`) at each axle. The wheel centre sits at the tyre's radius less its squash under
+  the corner's weight (the tyre's vertical stiffness from the game at the setup's pressure), so
+  pressure moves the ride height a little too.
+- **Bump stops** are the game's, set up and worked as its code does (ACR 0.7): each suspension
+  names a rubber stop (`DA_Bumpstop_NN`: length, base area, taper, two rubber constants) for bump
+  and for droop, resolved through the package's imports, and how it is mounted. On the damper or
+  the spring it touches once that line has shortened (bump) or lengthened (droop) by the gap.
+  With mounting points of its own it touches once the two points are the rubber's length apart.
+  A droop strap goes taut once its two points are the gap apart. The force is the game's formula
+  (`rubberForce`): it stops rising at 70 % of the rubber's length, and at 85 % the game puts a
+  rigid contact in. The page shows how much a touching stop carries and the wheel rate with it.
+
+### What differs from car to car
+
+- **Rest position.** On 18 cars the loaded weight is within 90 kg of what the car's own spring
+  and ring (its physics data) hold at the design position, so those rest within a few
+  millimetres of it on the matching default setup. The Lancia Fulvia and the Mini carry far more
+  than that (their data springs hold about the dry car), and the page puts them lower, their
+  front ends on the bump rubbers. Only the Stratos's rest was measured in the running game.
+- **No ride-height points.** Ten cars' Blueprints have none (Audi Quattro, Fiat 124, Hyundai
+  i20, Lancia 037, Delta Integrale, both Delta S4s, Fulvia, Mini, Subaru Impreza); the game then
+  measures at the body's origin. Their collision boxes cannot stand in (their bottoms sit from
+  20 mm above the ground to below it), so the page shows these cars' ride height against the
+  Tarmac default setup.
+- **Live rear axles** (Alfa GTA, Fulvia): the hub is fixed to an axle that reaches the other
+  wheel. The kinematics solve both ends of it; press and lift lets its springs, dampers and
+  stops work where they sit along it, so it rolls softer than it heaves.
+- **Stops with their own mounting points, and droop straps**: Alfa GTA, Alpine A110, Fiat 124
+  (front bump), Fulvia, Mini.
+- **A rising-rate spring**: the Mini's rubber cones (`ProgressiveK`).
+- **No such setting.** A car with no Spring Stiffness (Fulvia, Mini, Alfa GTA), Adjuster Ring
+  (Alfa GTA), Camber or Toe setting runs its physics data's own value.
+- **Borrowed suspensions**: the Delta S4 Evo2 uses the Delta S4's, the Peugeot 206 WRC the
+  Xsara WRC's, the VW Polo R5 the Subaru Impreza's (each car's physics asset names them).
+- **A range per surface**: the i20, 206, 306, Fabia, Impreza and Polo have a Spring Stiffness
+  range on gravel that is not the tarmac one (`bySurface` in `setups-data/<slug>.json`). The page checks a setup against the range of
+  the surface it is for.
+- **Settings the default setups leave alone** get the car's own value: brake discs, calipers and
+  pads from the wheels fitted for the surface, the master cylinder set, the proportioning valve.
+- **Known oddities in the game's data**, kept as they are or as its setup screen shows them: the
+  Polo's Tarmac front anti-roll bar (19500, past its 17500 maximum, so the page flags it), the
+  Delta S4s' front diff plates (0 in the file, 2 on the screen), the Peugeot 206's primary gear
+  (a filler in the file: the one its gear set comes with), the Alpine's Tarmac rear fast bump (a
+  typo on one side).
 
 Both data files are built on a machine with the game installed, in this order:
 
-1. `python tools/build_setups_data.py`: `setups-data/<slug>.json` (ranges, steps, options, the
-   game's defaults, the body from the Blueprint). Needs an acr-setup-engineer checkout next to
-   this one (only imported, never changed).
+1. `python tools/build_setups_data.py`: `setups-data/<slug>.json` for every car (ranges, steps,
+   options, the game's defaults, the body from the Blueprint); `--car <slug>` for one. Needs an
+   acr-setup-engineer checkout next to this one (only imported, never changed).
 2. `node tools/build_setups_game.mjs`: `setups-data/<slug>.game.json` (the car itself), with the
    same reader the tests check against the Python decode. `test/setupsGame.test.js` fails when
    the install no longer matches the shipped file.
+3. `python tools/car-lab/export_car_data.py --pages`: each car's `<slug>/setups/index.html` and
+   the Setups tab on its gearing page.
 
 To try the tab with your own setups and without the file picker: `node tools/devserver.mjs`, then
 `http://localhost:8123/lancia-stratos/setups/?dev` (reads the local save over HTTP; never writes).
@@ -442,8 +484,8 @@ the live site. So no page has a static GoatCounter tag: each counted page has on
 in its head that checks the path. Under `/acr-car-lab-preview/` it adds a robots `noindex` meta
 and loads nothing; anywhere else it loads GoatCounter. It names the preview rather than the live
 site, so a move to a domain of its own can never stop the counting. The exporter writes it
-(`ANALYTICS` in `tools/car-lab/layout.py`); the hand-written pages (`changelog/index.html`,
-`<slug>/setups/index.html`) carry it themselves. `test/preview.test.js` runs it for both paths.
+(`ANALYTICS` in `tools/car-lab/layout.py`); the hand-written page (`changelog/index.html`)
+carries it itself. `test/preview.test.js` runs it for both paths.
 
 ## Layout
 
@@ -475,7 +517,7 @@ site, so a move to a domain of its own can never stop the counting. The exporter
 | `google8024ca1d43961260.html` | Search Console's verification token. Deleting it un-verifies the property. |
 | `<slug>/gears/index.html` | A car's gearing page. Generated. Never edit by hand. |
 | `<slug>/drivetrain/index.html` | A car's drivetrain page. Static, generated with its prose from `tools/car-lab/drivetrain_notes.json` and kept current, but not linked from the site yet and marked noindex: set `PUBLISH_DRIVETRAIN_LINKS = True` in `export_car_data.py` to link them from the picker and each gearing page. Never edit by hand. |
-| `<slug>/setups/index.html` | A car's Setups tab, where `setups-data/<slug>.json` exists. Hand-written. Its gearing page gets the Gearing and Setups tabs. |
+| `<slug>/setups/index.html` | A car's Setups tab, where `setups-data/<slug>.json` exists. Generated (`render_setups_page`). Its gearing page gets the Gearing and Setups tabs. |
 | `<slug>/index.html` | Forwards to `gears/`, keeping the hash, for links from before the move. Generated. |
 | `lancia-delta-s4-1985/` | Hand-written forwards to `lancia-delta-s4-1986/`, keeping the hash: the car was renamed to match the game's car-info screen. The exporter leaves it alone (it has no `data/` file). |
 | `<slug>/changelog/index.html` | What changed in the car's data per game release, from `car-changelogs.json`. Linked from a line above the gearing page's footer, noindex, not in the sitemap. Generated. |
